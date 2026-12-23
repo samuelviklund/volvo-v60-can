@@ -119,12 +119,15 @@ has the same layout.
 These are values the modules give when asked, with known scaling. They can serve as a reference for the broadcast
 signals above. None has been read on this car yet, and reading them means sending requests to the car.
 
-Both modules are on the fast bus and answer "read data by identifier" (service `0x22`).
+The modules answer "read data by identifier" (service `0x22`) on the bus they sit on.
 
-| Module | Request ID | Reply ID |
-|---|---|---|
-| Central electronic module (CEM) | `0x726` | `0x72E` |
-| Brake control module (BCM) | `0x760` | `0x768` |
+| Module | Bus | Request ID | Reply ID |
+|---|---|---|---|
+| Central electronic module (CEM) | fast | `0x726` | `0x72E` |
+| Brake control module (BCM) | fast | `0x760` | `0x768` |
+| Engine control module (ECM) | fast | `0x7E0` | `0x7E8` |
+| Transmission control module (TCM) | fast | `0x7E1` | `0x7E9` |
+| Driver information module (DIM) | slow | `0x720` | `0x728` |
 
 | Value | Module | Identifier | Size and scaling |
 |---|---|---|---|
@@ -133,11 +136,23 @@ Both modules are on the fast bus and answer "read data by identifier" (service `
 | Battery voltage | CEM | `0x402A` | 1 byte, raw ÷ 20 + 6 V |
 | Wiper switch inputs | CEM | `0xA460` | bit flags |
 | Wiper outputs | CEM | `0xA461` | bit flags |
+| Lamp outputs | CEM | `0x7151` | bit flags, with low beam, high beam, position lamps and indicators separate |
+| High beam switch | CEM | `0x711C` | 1 byte, code |
+| Doors and locks | CEM | `0xC150` | bit flags: each door, tailgate, lock and unlock switches |
+| Key position | CEM | `0x411F` | 1 byte: 0 = out, 1 = in, 2 = accessory, 3 = ignition on, 4 = cranking |
 | Outside temperature | BCM | `0xDD05` | 1 byte, raw − 40 °C |
 | Steering wheel angle | BCM | `0x3302` | 2 bytes, raw × 0.1 − 780° |
 | Forward acceleration | BCM | `0x2B11` | 2 bytes signed, raw × 0.001 g |
 | Yaw rate | BCM | `0x2B0B` | 2 bytes signed, scale uncertain |
 | Sideways acceleration | BCM | `0x2B0C` | 2 bytes signed, scale uncertain |
+| Coolant temperature | ECM | `0xD954` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Engine oil temperature | ECM | `0xD9DC` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Engine torque | ECM | `0xD952` | 2 bytes, raw ÷ 10 Nm |
+| Gearbox oil temperature | TCM | `0x1E3F` | 2 bytes signed, °C |
+| Gear display | TCM | `0x6310` | 1 byte: 0 = P, 1 = R, 2 = N, 3 = D, higher = manual gears |
+| Fuel level | DIM | `0xEE11` | 2 bytes, raw × 0.2 L |
+| Consumed fuel | DIM | `0xEE1D` | 2 bytes, unit unknown |
+| Distance since last service | DIM | `0x630E` | first 2 bytes, km; months and engine hours follow |
 
 ## How to record
 
@@ -164,8 +179,8 @@ Use the right bit rate for each bus: a wrong bit rate makes the adapter flag eve
 the bus. In listen-only mode the adapter still acknowledges frames at the hardware level, as every CAN node does;
 it sends no data.
 
-To read the diagnostic identifiers while recording, start the fast-bus bridge with `--transmit` and run
-`tools/poll.py mongoose0` beside `candump`. This sends requests to the car; `tools/poll.py --dry-run` prints them
+To read the diagnostic identifiers while recording, start the bridge with `--transmit` and run
+`tools/poll.py mongoose0` beside `candump` (add `--bus slow` when the bridge is on the slow bus). This sends requests to the car; `tools/poll.py --dry-run` prints them
 without sending. The script has not been run against the car yet.
 
 ## Open work
@@ -180,8 +195,9 @@ without sending. The script has not been run against the car yet.
 - **Unidentified, slow bus:** `0x060` byte 5 and `0x48A` byte 5 fell together over 40 minutes (202 → 143, 167 → 120);
   `0x24B` byte 3 is 0 at idle and up to 180 while driving.
 - **Gear:** find the values for park and neutral.
-- **Diagnostic identifiers:** poll them while recording to settle the yaw and acceleration scales, find outside
-  temperature and the wiper signal, and check the tank sender voltages.
+- **Diagnostic identifiers:** poll them while recording to settle the yaw and acceleration scales, the tank level in
+  litres, the fuel counter, the park and neutral gear values, the engine load unit and the door, ignition and
+  headlight candidates, and to find outside temperature, the wiper signal and what `0x471` byte 6 is.
 - **Accelerator:** find the raw value at full pedal, with the ignition on and the engine off.
 - **Doors, locking, ignition:** the slow-bus candidates come from one fuel stop with no notes. Record the slow bus
   while opening each door, locking, unlocking and switching the ignition on, noting the time of each.

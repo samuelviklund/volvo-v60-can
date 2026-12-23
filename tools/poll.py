@@ -4,16 +4,18 @@
 This TRANSMITS on the vehicle bus. It sends only "read data by identifier" (service 0x22)
 requests for the identifiers listed in IDENTIFIERS below, one at a time, and nothing else.
 
-Needs the can-isotp kernel module and the bridge running with --transmit on the fast bus:
+Needs the can-isotp kernel module and the bridge running with --transmit on the bus to poll:
 
     sudo modprobe can-isotp
-    ./build/mongoose-socketcan --transmit --stats 10 mongoose0
+    ./build/mongoose-socketcan --transmit --stats 10 mongoose0                                # fast bus
+    ./build/mongoose-socketcan --pins 3,11 --bitrate 125000 --transmit --stats 10 mongoose0   # slow bus
 
 Run candump -l mongoose0 in another terminal to record the broadcast frames alongside.
 The CSV this writes uses the same clock as candump, so the two can be lined up afterwards.
 
     tools/poll.py --dry-run            # print what would be sent, send nothing
-    tools/poll.py mongoose0            # poll until Ctrl-C
+    tools/poll.py mongoose0            # poll the fast-bus modules until Ctrl-C
+    tools/poll.py --bus slow mongoose0 # poll the slow-bus module instead
 """
 import argparse
 import csv
@@ -22,10 +24,13 @@ import struct
 import sys
 import time
 
-# module: (request ID, reply ID), both on the fast bus (500 kbit/s)
+# module: (request ID, reply ID, bus); fast = 500 kbit/s on pins 6/14, slow = 125 kbit/s on pins 3/11
 MODULES = {
-    "CEM": (0x726, 0x72E),
-    "BCM": (0x760, 0x768),
+    "CEM": (0x726, 0x72E, "fast"),
+    "BCM": (0x760, 0x768, "fast"),
+    "ECM": (0x7E0, 0x7E8, "fast"),
+    "TCM": (0x7E1, 0x7E9, "fast"),
+    "DIM": (0x720, 0x728, "slow"),
 }
 
 # (module, identifier, name, bytes, signed, scale function, unit)
@@ -39,9 +44,25 @@ IDENTIFIERS = [
     # The scale and unit of the next two are uncertain; compare the raw value too.
     ("BCM", 0x2B0B, "yaw_rate", 2, True, lambda x: x * 0.2, "?"),
     ("BCM", 0x2B0C, "lateral_acceleration", 2, True, lambda x: x * 0.004, "?"),
-    # Wiper switch inputs and outputs: bit flags, logged as hex only.
+    ("ECM", 0xD954, "coolant_temperature", 2, False, lambda x: (x - 2731.4) / 10, "degC"),
+    ("ECM", 0xD9DC, "engine_oil_temperature", 2, False, lambda x: (x - 2731.4) / 10, "degC"),
+    ("ECM", 0xD952, "engine_torque", 2, False, lambda x: x / 10, "Nm"),
+    ("TCM", 0x1E3F, "gearbox_oil_temperature", 2, True, lambda x: x, "degC"),
+    # 0 = P, 1 = R, 2 = N, 3 = D, higher values are the manual gears
+    ("TCM", 0x6310, "gear_display", 1, False, lambda x: x, "code"),
+    # 0 = key out, 1 = key in, 2 = accessory, 3 = ignition on, 4 = cranking
+    ("CEM", 0x411F, "key_position", 1, False, lambda x: x, "code"),
+    ("CEM", 0x711C, "high_beam_switch", 1, False, lambda x: x, "code"),
+    # Bit flags, logged as hex only.
     ("CEM", 0xA460, "wiper_inputs", 0, False, None, "hex"),
     ("CEM", 0xA461, "wiper_outputs", 0, False, None, "hex"),
+    ("CEM", 0x7151, "lamp_outputs", 0, False, None, "hex"),
+    ("CEM", 0xC150, "doors_and_locks", 0, False, None, "hex"),
+    # Slow bus.
+    ("DIM", 0xEE11, "fuel_level", 2, False, lambda x: x * 0.2, "L"),
+    ("DIM", 0xEE1D, "consumed_fuel", 2, False, lambda x: x, "?"),
+    # First two bytes are the distance; months and engine hours follow in the raw value.
+    ("DIM", 0x630E, "distance_since_service", 2, False, lambda x: x, "km"),
 ]
 
 READ_DATA_BY_IDENTIFIER = 0x22
@@ -75,28 +96,30 @@ def decode(data, size, signed, scale):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("interface", nargs="?", default="mongoose0")
+    parser.add_argument("--bus", choices=["fast", "slow"], default="fast", help="which bus the bridge is on (default fast)")
     parser.add_argument("--dry-run", action="store_true", help="print the requests and send nothing")
     parser.add_argument("--gap", type=float, default=0.1, help="seconds between requests (default 0.1, minimum 0.05)")
     parser.add_argument("--timeout", type=float, default=0.5, help="seconds to wait for each reply")
     parser.add_argument("--output", default=None, help="CSV file (default: poll-<unix time>.csv)")
     args = parser.parse_args()
     gap = max(args.gap, 0.05)
+    identifiers = [entry for entry in IDENTIFIERS if MODULES[entry[0]][2] == args.bus]
 
     if args.dry_run:
-        for module, identifier, name, *_ in IDENTIFIERS:
-            request_id, reply_id = MODULES[module]
+        for module, identifier, name, *_ in identifiers:
+            request_id, reply_id, _ = MODULES[module]
             print(f"{module} {name}: send {request_id:03X}#03{request_bytes(identifier).hex().upper()}00000000, expect reply on {reply_id:03X}")
         return 0
 
-    sockets = {m: open_socket(args.interface, tx, rx, args.timeout) for m, (tx, rx) in MODULES.items()}
+    sockets = {m: open_socket(args.interface, tx, rx, args.timeout) for m, (tx, rx, bus) in MODULES.items() if bus == args.bus}
     path = args.output or f"poll-{int(time.time())}.csv"
     with open(path, "w", newline="") as handle:
         out = csv.writer(handle)
         out.writerow(["time", "module", "identifier", "name", "raw_hex", "value", "unit", "error"])
-        print(f"polling {len(IDENTIFIERS)} identifiers on {args.interface}, writing {path}; Ctrl-C to stop")
+        print(f"polling {len(identifiers)} {args.bus}-bus identifiers on {args.interface}, writing {path}; Ctrl-C to stop")
         try:
             while True:
-                for module, identifier, name, size, signed, scale, unit in IDENTIFIERS:
+                for module, identifier, name, size, signed, scale, unit in identifiers:
                     s = sockets[module]
                     raw, value, error = "", "", ""
                     try:
