@@ -31,7 +31,11 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Signal | CAN ID | Bits and scaling | Status | Evidence |
 |---|---|---|---|---|
 | Engine speed | `0x12A` | 13 bits, start bit 52, 1 rpm | confirmed | matched the tachometer |
-| Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matched the speedometer |
+| Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matches the odometer distance; the dashboard shows about 4 km/h more (see below) |
+| Steering wheel angle | `0x010` | 14 bits, start bit 53, × 0.0445°; direction in bit 6 (0 = left, 1 = right) | confirmed | matches the turning rate worked out from the rear wheel speeds; scale from the opendbc map |
+| Cruise set speed | `0x167` | 8 bits, start bit 0, km/h, true speed | confirmed | 56 with 60 on the dashboard, 96 with 100 |
+| Cruise set/+ and − buttons | `0x127` | bit 63 = set/+, bit 48 = − | confirmed | each press after a set changed the set speed by 1 |
+| Brake pressure | `0x20A` | 10 bits, start bit 17, unit unknown | confirmed | rises with harder braking |
 | Odometer (copy) | `0x3D2` bytes 3–5; `0x3EE`, `0x415` bytes 5–7 | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
 | Fuel used | `0x391` | byte 2, 8-bit rolling counter | not calibrated | rate follows engine load (0.94 correlation) |
 | Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; which wheel is which is from the opendbc map, not checked |
@@ -41,8 +45,19 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Indicators | `0x40F` | 2 bits, start bit 33: 0 = off, 1 = left, 3 = right | candidate | on for 5–17 s at a time while driving; shows that an indicator is on, not each flash |
 | High beam | `0x496` | bit 23 | confirmed | on twice in one drive, matching the two times it was used |
 | Coolant temperature | `0x3D3` | byte 4 − 40 °C | candidate | warmed from 52 to 87 °C, then 82–83 °C at idle |
+| Accelerator, zero-based | `0x3D3` | byte 0, scale unknown | candidate | follows `0x020`; 0 at rest, reached 118 |
+| Yaw rate | `0x150` | 12 bits, start bit 3, about 0.034°/s per step, centre near 2048 | candidate | follows the turning rate from the rear wheel speeds; scale approximate |
+| Sideways acceleration | `0x150` | 10 bits, start bit 17, about 0.03 m/s² per step, centre near 512 | candidate | follows speed × turning rate; scale approximate |
+| Forward acceleration | `0x299` | 10 bits, start bit 25, about 0.034 m/s² per step, centre near 511 | candidate | follows the change in vehicle speed; scale approximate |
+| Cruise on, cruise cancel | `0x127` | bit 58 = on, bit 60 = cancel | candidate | one press of each seen |
+| Start/stop function | `0x322` | byte 1, bit 0: 1 = on, 0 = switched off | confirmed | went to 0 when the start/stop button was pressed, about 6 s after an auto stop ended |
+| Auto stop, meaning unclear | `0x322` | byte 0, bit 2 | candidate | went from 1 to 0 just before an auto stop and back to 1 just after the restart, but was also 0 for a whole earlier drive with the engine running; possibly "auto stop available" |
 
-Engine speed, vehicle speed, wheel speeds, brake, accelerator, indicators and high beam come from
+The speeds on the bus are true speeds. The dashboard adds about 4 km/h, checked at two cruise settings (60 and 100
+shown); the offset at low speed is not known.
+
+Engine speed, vehicle speed, wheel speeds, steering angle, brake, brake pressure, accelerator, cruise set speed, cruise
+set/+ and − buttons, indicators and high beam come from
 [commaai/opendbc](https://github.com/commaai/opendbc) `volvo_v60_2015_pt.dbc` (MIT licence). They were checked
 against this car where marked.
 
@@ -50,11 +65,13 @@ against this car where marked.
 
 | Signal | CAN ID | Bits and scaling | Status | Evidence |
 |---|---|---|---|---|
+| Vehicle speed | `0x310` | bytes 3–4 × 0.01 km/h | confirmed | gives 0.99 and 1.01 km between odometer steps, 0 when parked |
 | Odometer | `0x315` | bytes 5–7, km (same value in `0x455`, `0x4C0`) | confirmed | matched the dashboard, steps once per km |
 | Range | `0x3C0` | 10 bits: low 2 bits of byte 0 + byte 1, km | confirmed | matched 230 km and 830 km |
 | Trip meter T1 | `0x4E5` | bytes 4–5, low 14 bits × 0.1 km | confirmed | matched, and went to 0.0 on reset |
 | Trip meter T2 | `0x4E5` | bytes 6–7, low 14 bits × 0.1 km | confirmed | matched the dashboard |
 | Clock | `0x201` | byte 4 = hours, byte 3 = minutes | confirmed | matched the dashboard clock |
+| Clock with seconds | `0x2E7` | byte 4 = hours, byte 3 = minutes, byte 2 = seconds | confirmed | stayed 11–12 s ahead of the laptop clock in four recordings |
 | Headlights | `0x153` | byte 1, bit 0 | confirmed | set and cleared with the switch |
 | Indicator stalk | `0x023` | byte 3: bit 6 = left, bit 7 = right | confirmed | set only while each position was held |
 | Trip computer thumbwheel | `0x110` | byte 5, bits 1–5, click counter | confirmed | one step per click, wraps after 31 |
@@ -79,6 +96,7 @@ has the same layout.
 - The indicator lamps flashing: only the stalk position is sent.
 - Which trip computer page is on display: only the thumbwheel clicks are sent.
 - Tank level: nothing on the slow bus tracked a refuel.
+- Engine speed: no field matched the gear ratios during a drive.
 
 ## How to record
 
@@ -112,8 +130,10 @@ it sends no data.
 - **Tank level:** not found yet. Record the fast bus across a refuel, from before switching off until a minute after
   restarting.
 - **Accelerator:** find the raw value at full pedal, with the ignition on and the engine off.
-- **Doors, parking brake, wipers:** not operated in any recording so far; the 2015 V60 map has IDs to check
-  (`0x3EE`, `0x2EE`, `0x39B`).
+- **Doors, parking brake:** not operated in any recording so far; the 2015 V60 map has IDs to check (`0x3EE`, `0x2EE`).
+- **Wipers:** used, but the signal is not found yet. The bits in the 2015 V60 map (`0x39B`) never changed in the
+  fast-bus recordings.
+- **Speedometer offset:** compare the dashboard with the bus at steady low speeds.
 - **Distance to service:** compare with the value in VIDA.
 - **Outside temperature:** confirm the scale at a temperature several degrees away.
 - **Trip averages:** confirm by resetting the trip computer averages.
