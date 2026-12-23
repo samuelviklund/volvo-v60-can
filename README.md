@@ -170,7 +170,27 @@ data by periodic identifier"), on IDs of their own: `0x6A0`–`0x6A2` for the EC
 | Clutch pedal | `0x2B26` | 1 byte, raw × 0.5 % |
 | Ambient light sensor | `0x721C` | 2 bytes, raw × 5 ÷ 1023 V |
 | Twilight sensor | `0x412A` | 2 bytes, V |
-| Car configuration | `0xF106` | long reply, about one byte per numbered parameter (205 of them): fuel tank volume, tyre circumference, gearbox type, heated seats, additional heater, parking assistance and other options |
+| Car configuration | `0xF106` | 254 bytes, see below |
+
+#### Car configuration
+
+The reply to `0xF106` starts with a byte count and a checksum, followed by 203 numbered parameters of one byte each.
+Counting from 0, parameter *n* is byte *n* + 1. The most useful ones:
+
+| Byte | Parameter | Codes |
+|---|---|---|
+| 6 | Engine | `0x1A` = D5204T3; others in `tools/poll.py` |
+| 10 | Gearbox | `0x01` = M66 FWD, `0x02` = M66 AWD, `0x03` = TF-80SC, `0x04` = TF-80SC AWD, `0x08` = MPS6, `0x10` = MMT6 |
+| 12 | Fuel tank volume | `0x01` = 70 L, `0x02` = 80 L, `0x03` = 68 L, `0x04` = 75 L, `0x05` = 72 L; others in `tools/poll.py` |
+| 23 | Additional heater | `0x01` = no, `0x02` = yes, `0x03` and `0x04` = fuel-fired parking heater |
+| 24 | Cruise control | `0x01` = no, `0x02` = plain, `0x03` and up = adaptive |
+| 52 | Tyre circumference | one code per size in mm, listed in `tools/poll.py` |
+| 53 | Service interval | distance, months and engine hours, such as `0x08` = 30,000 km / 12 months / 1100 h |
+| 55 | Heated front seats | `0x01` = no, `0x02` = yes |
+| 60 | Parking assistance | `0x01` = no, `0x02` = rear, `0x03` = front and rear |
+| 193 | City Safety | `0x01` = no, `0x02` and `0x03` = fitted |
+
+`tools/poll.py --config` reads this once and prints these parameters.
 
 ### Brake control module (BCM)
 

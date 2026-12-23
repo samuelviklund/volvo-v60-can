@@ -2,7 +2,8 @@
 """Poll a fixed list of diagnostic identifiers on a Volvo V60 (P3) and log the answers.
 
 This TRANSMITS on the vehicle bus. It sends only "read data by identifier" (service 0x22)
-requests for the identifiers listed in IDENTIFIERS below, one at a time, and nothing else.
+requests for the identifiers listed in IDENTIFIERS below, or for the car configuration with
+--config, one at a time, and nothing else.
 
 Needs the can-isotp kernel module and the bridge running with --transmit on the bus to poll:
 
@@ -16,6 +17,7 @@ The CSV this writes uses the same clock as candump, so the two can be lined up a
     tools/poll.py --dry-run            # print what would be sent, send nothing
     tools/poll.py mongoose0            # poll the fast-bus modules until Ctrl-C
     tools/poll.py --bus slow mongoose0 # poll the slow-bus module instead
+    tools/poll.py --config mongoose0   # read the car configuration once, print it and exit (fast bus)
 """
 import argparse
 import csv
@@ -65,9 +67,95 @@ IDENTIFIERS = [
     ("DIM", 0x630E, "distance_since_service", 2, False, lambda x: x, "km"),
 ]
 
+CONFIG_MODULE = "CEM"
+CONFIG_IDENTIFIER = 0xF106
+# (parameter number, name, meaning of each code). The reply starts with a byte count and a checksum,
+# then holds one byte per parameter, so parameter n is byte n + 1.
+CONFIG_PARAMETERS = [
+    (5, "engine", {
+        0x02: "B6324S", 0x03: "B6324S2", 0x04: "B8444S", 0x07: "B6304T2", 0x08: "B5204T6", 0x09: "D5244T4",
+        0x0D: "B6324S4", 0x0E: "B6324S5", 0x0F: "D5244T17", 0x10: "B4234S2, CNG", 0x12: "B6304T3",
+        0x13: "B6304T4", 0x14: "D5244T5", 0x15: "D4204T", 0x16: "B4204S3", 0x17: "B5204T8", 0x18: "B5204T4",
+        0x19: "B5254T6", 0x1A: "D5204T3", 0x1B: "D5244T11", 0x20: "B6284S", 0x23: "D4204T2",
+        0x25: "B4164S4", 0x2C: "D4164T", 0x2D: "B4164T3", 0x2E: "D5204T2", 0x3F: "D5204T", 0x45: "B4204T6",
+        0x48: "D5244T10", 0x4C: "B5254T10", 0x4D: "B5254T11", 0x4E: "D5244T19", 0x4F: "D5204T4",
+        0x51: "D5244T14", 0x52: "B4204S4", 0x5F: "B4164T5", 0x62: "B4204T8", 0x65: "B4204S6",
+        0x6B: "B5254T5", 0x6C: "B5204T9", 0x71: "B5254T8", 0x74: "B4204S7", 0x76: "D5244T16",
+        0x78: "D4162T", 0x80: "B4164T", 0x8B: "D5244T15", 0x8F: "D5204T6", 0x9A: "B5254T12",
+        0x9B: "D5204T7", 0xA0: "D4204T14", 0xAB: "B4204T7", 0xAE: "B4164T2",
+    }),
+    (9, "gearbox", {
+        0x01: "M66 FWD", 0x02: "M66 AWD", 0x03: "TF-80SC", 0x04: "TF-80SC AWD",
+        0x05: "Continuous variable gearbox CFT23", 0x06: "M56", 0x07: "Manual 5-speed FWD", 0x08: "MPS6",
+        0x10: "MMT6", 0x11: "IB5", 0x44: "B6 FWD",
+    }),
+    (11, "fuel_tank_volume", {
+        0x01: "70 L", 0x02: "80 L", 0x03: "68 L", 0x04: "75 L", 0x05: "72 L", 0x09: "70 L", 0x0A: "80 L",
+        0x0B: "68 L", 0x0C: "75 L", 0x0D: "72 L", 0x11: "57 L", 0x12: "62 L", 0x13: "53 L", 0x14: "45 L",
+    }),
+    (22, "additional_heater", {0x01: "no", 0x02: "yes", 0x03: "fuel-fired parking heater", 0x04: "fuel-fired parking heater with timer"}),
+    (23, "cruise_control", {
+        0x01: "no", 0x02: "plain", 0x03: "adaptive", 0x04: "adaptive Stop & Go",
+        0x06: "adaptive, brake limit 2", 0x07: "adaptive Stop & Go, brake limit 2",
+        0x08: "adaptive, CC toggling", 0x09: "adaptive Stop & Go, ACC to CC toggling",
+        0x10: "adaptive, brake limit 2, ACC to CC toggling",
+        0x11: "adaptive Stop & Go, brake limit 2, ACC to CC toggling",
+    }),
+    (51, "tyre_circumference", {
+        0x01: "1980 mm", 0x02: "1985 mm", 0x03: "1990 mm", 0x04: "1995 mm", 0x05: "2000 mm",
+        0x06: "2005 mm", 0x07: "2010 mm", 0x08: "2015 mm", 0x09: "2020 mm", 0x0A: "2465 mm",
+        0x0B: "2470 mm", 0x0E: "2475 mm", 0x0F: "2480 mm", 0x10: "2025 mm", 0x11: "2030 mm",
+        0x12: "2035 mm", 0x13: "2040 mm", 0x14: "2045 mm", 0x15: "2050 mm", 0x16: "2055 mm",
+        0x17: "2060 mm", 0x18: "2065 mm", 0x19: "2070 mm", 0x20: "2075 mm", 0x21: "2080 mm",
+        0x22: "2085 mm", 0x23: "2090 mm", 0x24: "2095 mm", 0x25: "2100 mm", 0x26: "2105 mm",
+        0x27: "2110 mm", 0x28: "2115 mm", 0x29: "2120 mm", 0x30: "2125 mm", 0x31: "2130 mm",
+        0x32: "2135 mm", 0x33: "2140 mm", 0x34: "2145 mm", 0x35: "2150 mm", 0x36: "2155 mm",
+        0x37: "2160 mm", 0x38: "2165 mm", 0x39: "2170 mm", 0x40: "2175 mm", 0x41: "2180 mm",
+        0x42: "2185 mm", 0x43: "2190 mm", 0x44: "2195 mm", 0x45: "2200 mm", 0x46: "2205 mm",
+        0x47: "2210 mm", 0x48: "2215 mm", 0x49: "2220 mm", 0x50: "2225 mm", 0x51: "2230 mm",
+        0x52: "2235 mm", 0x53: "2240 mm", 0x54: "2245 mm", 0x55: "2250 mm", 0x56: "2255 mm",
+        0x57: "2260 mm", 0x58: "1930 mm", 0x59: "1935 mm", 0x60: "1940 mm", 0x61: "1945 mm",
+        0x62: "1950 mm", 0x63: "1955 mm", 0x64: "1960 mm", 0x65: "1965 mm", 0x66: "1970 mm",
+        0x67: "1975 mm", 0x68: "1700 mm", 0x69: "1705 mm", 0x70: "1710 mm", 0x71: "1715 mm",
+        0x72: "1720 mm", 0x73: "1725 mm", 0x74: "1730 mm", 0x75: "1735 mm", 0x76: "1740 mm",
+        0x77: "1745 mm", 0x78: "1750 mm", 0x79: "1755 mm", 0x80: "1760 mm", 0x81: "1765 mm",
+        0x82: "1770 mm", 0x83: "1775 mm", 0x84: "1780 mm", 0x85: "1785 mm", 0x86: "1790 mm",
+        0x87: "1795 mm", 0x88: "1800 mm", 0x89: "1805 mm", 0x90: "1810 mm", 0x91: "1815 mm",
+        0x92: "1820 mm", 0x93: "1825 mm", 0x94: "1830 mm", 0x95: "1835 mm", 0x96: "1840 mm",
+        0x97: "1845 mm", 0x98: "1850 mm", 0x99: "1855 mm", 0xA0: "1860 mm", 0xA1: "1865 mm",
+        0xA2: "1870 mm", 0xA3: "1875 mm", 0xA4: "1880 mm", 0xA5: "1885 mm", 0xA6: "1890 mm",
+        0xA7: "1895 mm", 0xA8: "1900 mm", 0xA9: "1905 mm", 0xAA: "2445 mm", 0xAB: "2450 mm",
+        0xAE: "2455 mm", 0xAF: "2460 mm", 0xB0: "1910 mm", 0xB1: "1915 mm", 0xB2: "1920 mm",
+        0xB3: "1925 mm", 0xB4: "1980 mm", 0xB5: "1985 mm", 0xB6: "1990 mm", 0xB7: "1995 mm",
+        0xB8: "2000 mm", 0xB9: "2005 mm", 0xBA: "2010 mm", 0xBB: "2015 mm", 0xBE: "2020 mm",
+        0xBF: "2025 mm", 0xE0: "2440 mm", 0xE1: "2315 mm", 0xE2: "2320 mm", 0xE3: "2325 mm",
+        0xE4: "2330 mm", 0xE5: "2335 mm", 0xE6: "2340 mm", 0xE7: "2345 mm", 0xE8: "2350 mm",
+        0xE9: "2355 mm", 0xEA: "2360 mm", 0xEB: "2365 mm", 0xEE: "2370 mm", 0xEF: "2375 mm",
+        0xF0: "2435 mm", 0xF1: "2380 mm", 0xF2: "2385 mm", 0xF3: "2390 mm", 0xF4: "2395 mm",
+        0xF5: "2400 mm", 0xF6: "2405 mm", 0xF7: "2410 mm", 0xF8: "2415 mm", 0xF9: "2420 mm",
+        0xFA: "2425 mm", 0xFB: "2430 mm",
+    }),
+    (52, "service_interval", {
+        0x01: "user defined", 0x02: "15000 km / 12 months / 750 h", 0x03: "7500 miles / 12 months / 500 h",
+        0x04: "12500 miles / 12 months / 750 h", 0x05: "12000 km / 12 months / 500 h",
+        0x06: "5000 km / 12 months / 500 h", 0x07: "10000 km / 12 months / 500 h",
+        0x08: "30000 km / 12 months / 1100 h", 0x09: "20000 km / 12 months / 750 h",
+        0x10: "18000 miles / 12 months / 1100 h", 0x11: "20000 km / 12 months / 750 h",
+        0x12: "9000 miles / 12 months / 500 h", 0x13: "12500 miles / 12 months / 750 h",
+        0x14: "30000 km / 12 months / 650 h", 0x15: "18000 miles / 12 months / 650 h",
+        0x17: "20000 km / 12 months / 500 h", 0x18: "6500 miles / 12 months / 500 h",
+        0x19: "15000 km / 12 months / 500 h", 0x20: "10000 km / 6 months / 500 h",
+        0x21: "20000 km / 12 months / 650 h",
+    }),
+    (54, "heated_front_seats", {0x01: "no", 0x02: "yes"}),
+    (59, "parking_assistance", {0x01: "no", 0x02: "rear", 0x03: "front and rear"}),
+    (192, "city_safety", {0x01: "no", 0x02: "mode 1", 0x03: "mode 2"}),
+]
+
 READ_DATA_BY_IDENTIFIER = 0x22
 POSITIVE_REPLY = 0x62
 NEGATIVE_REPLY = 0x7F
+RESPONSE_PENDING = 0x78
 
 SOL_CAN_ISOTP = 106  # SOL_CAN_BASE + CAN_ISOTP
 CAN_ISOTP_OPTS = 1
@@ -87,6 +175,44 @@ def open_socket(interface, request_id, reply_id, timeout):
     return s
 
 
+def read_identifier(s, identifier):
+    """Send one request and return (data, error); one of the two is empty."""
+    request = request_bytes(identifier)
+    try:
+        s.send(request)
+        while True:
+            reply = s.recv(4095)
+            if len(reply) >= 3 and reply[0] == POSITIVE_REPLY and reply[1:3] == request[1:]:
+                return reply[3:], ""
+            if len(reply) >= 3 and reply[0] == NEGATIVE_REPLY:
+                if reply[2] == RESPONSE_PENDING:
+                    continue
+                return b"", f"negative reply 0x{reply[2]:02X}"
+            return b"", f"unexpected reply {reply.hex().upper()}"
+    except TimeoutError:
+        return b"", "no reply"
+
+
+def print_request(module, identifier, name):
+    request_id, reply_id, _ = MODULES[module]
+    print(f"{module} {name}: send {request_id:03X}#03{request_bytes(identifier).hex().upper()}00000000, expect reply on {reply_id:03X}")
+
+
+def print_config(s):
+    data, error = read_identifier(s, CONFIG_IDENTIFIER)
+    if error:
+        print(f"car configuration: {error}", file=sys.stderr)
+        return 1
+    print(f"raw ({len(data)} bytes): {data.hex().upper()}")
+    for number, name, codes in CONFIG_PARAMETERS:
+        if number + 1 >= len(data):
+            print(f"{name}: not in the reply")
+            continue
+        code = data[number + 1]
+        print(f"{name}: {codes.get(code, 'unknown code')} (0x{code:02X})")
+    return 0
+
+
 def decode(data, size, signed, scale):
     if scale is None or len(data) < size:
         return ""
@@ -97,19 +223,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("interface", nargs="?", default="mongoose0")
     parser.add_argument("--bus", choices=["fast", "slow"], default="fast", help="which bus the bridge is on (default fast)")
+    parser.add_argument("--config", action="store_true", help="read the car configuration once, print it and exit")
     parser.add_argument("--dry-run", action="store_true", help="print the requests and send nothing")
     parser.add_argument("--gap", type=float, default=0.1, help="seconds between requests (default 0.1, minimum 0.05)")
     parser.add_argument("--timeout", type=float, default=0.5, help="seconds to wait for each reply")
     parser.add_argument("--output", default=None, help="CSV file (default: poll-<unix time>.csv)")
     args = parser.parse_args()
+    if args.config and args.bus != MODULES[CONFIG_MODULE][2]:
+        parser.error("--config needs the fast bus")
     gap = max(args.gap, 0.05)
     identifiers = [entry for entry in IDENTIFIERS if MODULES[entry[0]][2] == args.bus]
 
     if args.dry_run:
-        for module, identifier, name, *_ in identifiers:
-            request_id, reply_id, _ = MODULES[module]
-            print(f"{module} {name}: send {request_id:03X}#03{request_bytes(identifier).hex().upper()}00000000, expect reply on {reply_id:03X}")
+        if args.config:
+            print_request(CONFIG_MODULE, CONFIG_IDENTIFIER, "car_configuration")
+        else:
+            for module, identifier, name, *_ in identifiers:
+                print_request(module, identifier, name)
         return 0
+
+    if args.config:
+        request_id, reply_id, _ = MODULES[CONFIG_MODULE]
+        return print_config(open_socket(args.interface, request_id, reply_id, args.timeout))
 
     sockets = {m: open_socket(args.interface, tx, rx, args.timeout) for m, (tx, rx, bus) in MODULES.items() if bus == args.bus}
     path = args.output or f"poll-{int(time.time())}.csv"
@@ -120,22 +255,10 @@ def main():
         try:
             while True:
                 for module, identifier, name, size, signed, scale, unit in identifiers:
-                    s = sockets[module]
-                    raw, value, error = "", "", ""
-                    try:
-                        s.send(request_bytes(identifier))
-                        reply = s.recv(4095)
-                        stamp = time.time()
-                        if len(reply) >= 3 and reply[0] == POSITIVE_REPLY and reply[1:3] == request_bytes(identifier)[1:]:
-                            raw = reply[3:].hex().upper()
-                            value = decode(reply[3:], size, signed, scale)
-                        elif len(reply) >= 3 and reply[0] == NEGATIVE_REPLY:
-                            error = f"negative reply 0x{reply[2]:02X}"
-                        else:
-                            error = f"unexpected reply {reply.hex().upper()}"
-                    except TimeoutError:
-                        stamp, error = time.time(), "no reply"
-                    out.writerow([f"{stamp:.6f}", module, f"0x{identifier:04X}", name, raw, value, unit, error])
+                    data, error = read_identifier(sockets[module], identifier)
+                    stamp = time.time()
+                    value = decode(data, size, signed, scale)
+                    out.writerow([f"{stamp:.6f}", module, f"0x{identifier:04X}", name, data.hex().upper(), value, unit, error])
                     handle.flush()
                     time.sleep(gap)
         except KeyboardInterrupt:
