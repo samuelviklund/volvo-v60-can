@@ -133,6 +133,7 @@ unsigned unless marked signed. Some identifiers may not answer on every software
 | Park brake module (EPB) | fast | `0x756` | `0x75E` |
 | Driver information module (DIM) | slow | `0x720` | `0x728` |
 | Climate control module (CCM) | slow | `0x733` | `0x73B` |
+| Infotainment control module (ICM) | slow | `0x784` | `0x78C` |
 
 ### Central electronic module (CEM)
 
@@ -276,6 +277,21 @@ unsigned unless marked signed. Some identifiers may not answer on every software
 | Requested fan speed | `0xD950` | 2 bytes, raw ÷ 64 % |
 | In-car temperature | `0xDD04` | 1 byte, raw − 40 °C |
 | Outdoor temperature | `0xDD05` | 1 byte, raw − 40 °C |
+
+### Infotainment control module (ICM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Steering wheel button, volume up | `0xFD5A` | 1 byte: 0 = released, 1 = pressed |
+| Steering wheel button, volume down | `0xFD5B` | 1 byte: 0 = released, 1 = pressed |
+| Steering wheel button, skip forward | `0xFD5C` | 1 byte: 0 = released, 1 = pressed |
+| Steering wheel button, skip back | `0xFD5D` | 1 byte: 0 = released, 1 = pressed |
+| Steering wheel button, yes | `0xFD59` | 1 byte: 0 = released, 1 = pressed |
+| Steering wheel button, no | `0xFD5E` | 1 byte: 0 = released, 1 = pressed |
+| Steering wheel button, voice | `0xFD5F` | 1 byte: 0 = released, 1 = pressed |
+| Power mode | `0xDD06` | 1 byte, code: key out, key recently out and further states |
+| Power mode, extended | `0xDD07` | 1 byte, code |
+| Engine status | `0xDD03` | 1 byte, bit flags: running, cranking |
 
 ## How to record
 
