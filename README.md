@@ -131,9 +131,16 @@ unsigned unless marked signed. Some identifiers may not answer on every software
 | Steering angle sensor (SAS) | fast | `0x797` | `0x79F` |
 | Power steering control module (PSCM) | fast | `0x730` | `0x738` |
 | Park brake module (EPB) | fast | `0x756` | `0x75E` |
+| Forward sensing module (FSM) | fast | `0x764` | `0x76C` |
+| Closing velocity module (CVM) | fast | `0x793` | `0x79B` |
 | Driver information module (DIM) | slow | `0x720` | `0x728` |
 | Climate control module (CCM) | slow | `0x733` | `0x73B` |
 | Infotainment control module (ICM) | slow | `0x784` | `0x78C` |
+| Driver door module (DDM) | slow | `0x740` | `0x748` |
+| Passenger door module (PDM) | slow | `0x741` | `0x749` |
+| Keyless vehicle module (KVM) | slow | `0x731` | `0x739` |
+| Park assist module (PAM) | slow | `0x736` | `0x73E` |
+| Combustion preheater module (CPM) | slow | `0x7E3` | `0x7EB` |
 
 ### Central electronic module (CEM)
 
@@ -292,6 +299,90 @@ unsigned unless marked signed. Some identifiers may not answer on every software
 | Power mode | `0xDD06` | 1 byte, code: key out, key recently out and further states |
 | Power mode, extended | `0xDD07` | 1 byte, code |
 | Engine status | `0xDD03` | 1 byte, bit flags: running, cranking |
+
+### Driver door module (DDM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Front window position counter | `0x40BC` | 2 bytes, counts |
+| Rear window position counter | `0x40F3` | 2 bytes, counts |
+| Window position status | `0xA49F` | 2 bytes, front then rear: 0 = not learned, 1 = closed, 3 = fully open |
+| Mirror position | `0x40BB` | 2 bytes, X then Y |
+| Front door lock and mirror motor status | `0x4171` | 1 byte: 1 = no output active, 2 = locked, 3 = unlocked, 4 = double locked |
+| Rear door lock motor status | `0x4172` | 1 byte: 1 = no output active, 2 = locked, 3 = unlocked, 4 = double locked |
+| Door switches and indicators | `0x417F` | bit flags: lock and unlock switches, window switches, child safety switch and indicator |
+
+### Passenger door module (PDM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Front window position counter | `0x40BC` | 2 bytes, counts |
+| Rear window position counter | `0x40F3` | 2 bytes, counts |
+| Window position status | `0xA49F` | 2 bytes, front then rear: 0 = not learned, 1 = closed, 3 = fully open |
+| Mirror position | `0x40BB` | 2 bytes, X then Y |
+| Front door lock and mirror motor status | `0x4171` | 1 byte: 1 = no output active, 2 = locked, 3 = unlocked, 4 = double locked |
+| Rear door lock motor status | `0x4172` | 1 byte: 1 = no output active, 2 = locked, 3 = unlocked, 4 = double locked |
+| Door switches and indicators | `0x4180` | bit flags: lock and unlock switches, window switch, child lock |
+
+### Keyless vehicle module (KVM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Switch inputs | `0xA113` | bit flags: door handle lock and unlock switches, key-in switch |
+| Power mode | `0xDD06` | 1 byte, code: key out, key recently out and further states |
+| Engine status | `0xDD03` | 1 byte, bit flags: running, cranking |
+
+### Park assist module (PAM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Rear sensor distance, corner left | `0xB112` | 1 byte, unit not given; 150 = nothing detected |
+| Rear sensor distance, corner right | `0xB113` | 1 byte, unit not given; 150 = nothing detected |
+| Rear sensor distance, centre left | `0xB114` | 1 byte, unit not given; 150 = nothing detected |
+| Rear sensor distance, centre right | `0xB115` | 1 byte, unit not given; 150 = nothing detected |
+| Front sensor distance, outer left | `0xB116` | 1 byte, unit not given; 80 = nothing detected |
+| Front sensor distance, outer right | `0xB117` | 1 byte, unit not given; 80 = nothing detected |
+| Front sensor distance, inner left | `0xB118` | 1 byte, unit not given; 80 = nothing detected |
+| Front sensor distance, inner right | `0xB119` | 1 byte, unit not given; 80 = nothing detected |
+| Sensor detection status | `0xB104` | 1 byte, one flag per sensor |
+| Park assist status | `0xB105` | bit flags |
+
+### Combustion preheater module (CPM)
+
+Only fitted with a fuel-burning heater.
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Coolant temperature | `0x9A00` | 1 byte, raw − 40 °C |
+| Operating voltage | `0x9A01` | 1 byte, raw × 127 ÷ 2000 V |
+| Operating state | `0x9A08` | 1 byte, code |
+| Heater component status | `0x9A06` | 1 byte, bit flags: air fan, fuel pump, glow plug and others |
+| Burning time | `0x9A0B` | 2 bytes hours, then 1 byte minutes |
+| Running time | `0x9A0C` | 2 bytes hours, then 1 byte minutes |
+| Start count | `0x9A0D` | 2 bytes |
+
+### Forward sensing module (FSM)
+
+Only fitted with adaptive cruise control.
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Yaw rate | `0xA222` | 2 bytes signed, raw ÷ 10 °/s |
+| Primary target range | `0xA223` | 2 bytes, unit not given |
+| Primary target range rate | `0xA224` | 2 bytes signed, unit not given |
+| Primary target angle | `0xA225` | 2 bytes signed, unit not given |
+| Vehicle speed | `0xD90C` | 2 bytes, unit not given |
+
+### Closing velocity module (CVM)
+
+Only fitted with City Safety.
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Vehicle speed | `0xD115` | 2 bytes signed, raw × 0.01 km/h |
+| Object range | `0xD901` | 2 bytes, unit not given |
+| Object range rate | `0xD902` | 2 bytes signed, unit not given |
+| System status | `0xD900` | 1 byte, bit flags |
 
 ## How to record
 
