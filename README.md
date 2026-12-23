@@ -33,12 +33,14 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Engine speed | `0x12A` | 13 bits, start bit 52, 1 rpm | confirmed | matched the tachometer |
 | Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matches the odometer distance; the dashboard shows about 4 km/h more (see below); same value in `0x1D1` and `0x299` bytes 6–7 |
 | Steering wheel angle | `0x010` | 14 bits, start bit 53, × 0.0445°; direction in bit 6 (0 = left, 1 = right) | confirmed | matches the turning rate worked out from the rear wheel speeds; scale from the opendbc map |
+| Steering rate | `0x010` | 15 bits, start bit 22, unsigned, scale unknown | confirmed | follows the rate of change of the steering angle (0.99 correlation), whichever way the wheel turns |
 | Cruise set speed | `0x167` | 8 bits, start bit 0, km/h, true speed | confirmed | 56 with 60 on the dashboard, 96 with 100 |
 | Cruise set/+ and − buttons | `0x127` | bit 63 = set/+, bit 48 = − | confirmed | each press after a set changed the set speed by 1 |
 | Brake pressure | `0x20A` | 10 bits, start bit 17, unit unknown | confirmed | rises with harder braking; same value in `0x148`, 10 bits, start bit 33 |
 | Odometer (copy) | `0x3D2` bytes 3–5; `0x3EE`, `0x415` bytes 5–7 | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
 | Tank level | `0x496` | byte 5 = sender A, byte 7 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 27–28% with the tank at 25%, 95% at 98%; sender A swings with acceleration while driving, so read it at standstill or average it |
 | Fuel used | `0x391` | byte 2, 8-bit rolling counter | not calibrated | rate follows engine load (0.94 correlation) |
+| Engine load | `0x475` | byte 0, unit unknown | candidate | follows the fuel counter's rate more closely than any other field (0.96–0.98 correlation); 0 to 118 seen; byte 1 follows engine speed |
 | Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; read positive in reverse too; which wheel is which is from the opendbc map, not checked |
 | Brake pressed | `0x12A` | bit 38 | confirmed | set while the car slows down; `0x160` byte 7 bit 1 follows it |
 | Accelerator pedal | `0x020` | 10 bits, start bit 17, scale unknown | confirmed | rests at 83–85, reached 336, at rest while braking, rises with acceleration; `0x115`, 12 bits, start bit 19, follows it |
@@ -74,6 +76,9 @@ Start bits use the same DBC notation as the fast bus.
 | Tank level | `0x496` | byte 3 = sender A, byte 1 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 25–27% with the tank at 25%, 95% at 98%; during a fill sender A went to 170 first, then sender B climbed step by step; sender A swings with acceleration while driving |
 | Coolant temperature | `0x458` | byte 0 − 40 °C (same value in `0x490` byte 2) | candidate | 72 °C, then 85 to 94 °C on a drive, then 81–82 °C parked, in step with the fast bus within a minute of each recording |
 | Odometer | `0x315` | bytes 5–7, km (same value in `0x455`, `0x4C0`) | confirmed | matched the dashboard, steps once per km |
+| Distance counter | `0x3C0` | byte 7, 8-bit rolling counter, about 1 m per count | confirmed | 986–994 counts per km in three recordings; stands still when the car does |
+| Forward acceleration | `0x315` | 10 bits, start bit 25, centre near 511, scale not worked out | candidate | follows the change in vehicle speed (0.91 correlation); same layout as `0x299` on the fast bus |
+| Brake pressed | `0x245` | byte 0, bit 2 (`0x0FD` byte 4 bit 2 moves with it) | candidate | set in 16 separate braking events on one drive and never while accelerating; not checked against the pedal |
 | Range | `0x3C0` | 10 bits: low 2 bits of byte 0 + byte 1, km | confirmed | matched 230 km and 830 km |
 | Trip meter T1 | `0x4E5` | bytes 4–5, low 14 bits × 0.1 km | confirmed | matched, and went to 0.0 on reset |
 | Trip meter T2 | `0x4E5` | bytes 6–7, low 14 bits × 0.1 km | confirmed | matched the dashboard |
