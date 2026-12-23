@@ -31,16 +31,17 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Signal | CAN ID | Bits and scaling | Status | Evidence |
 |---|---|---|---|---|
 | Engine speed | `0x12A` | 13 bits, start bit 52, 1 rpm | confirmed | matched the tachometer |
-| Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matches the odometer distance; the dashboard shows about 4 km/h more (see below) |
+| Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matches the odometer distance; the dashboard shows about 4 km/h more (see below); same value in `0x1D1` and `0x299` bytes 6–7 |
 | Steering wheel angle | `0x010` | 14 bits, start bit 53, × 0.0445°; direction in bit 6 (0 = left, 1 = right) | confirmed | matches the turning rate worked out from the rear wheel speeds; scale from the opendbc map |
 | Cruise set speed | `0x167` | 8 bits, start bit 0, km/h, true speed | confirmed | 56 with 60 on the dashboard, 96 with 100 |
 | Cruise set/+ and − buttons | `0x127` | bit 63 = set/+, bit 48 = − | confirmed | each press after a set changed the set speed by 1 |
-| Brake pressure | `0x20A` | 10 bits, start bit 17, unit unknown | confirmed | rises with harder braking |
+| Brake pressure | `0x20A` | 10 bits, start bit 17, unit unknown | confirmed | rises with harder braking; same value in `0x148`, 10 bits, start bit 33 |
 | Odometer (copy) | `0x3D2` bytes 3–5; `0x3EE`, `0x415` bytes 5–7 | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
+| Tank level | `0x496` | byte 5 = sender A, byte 7 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 27–28% with the tank at 25%, 95% at 98%; sender A swings with acceleration while driving, so read it at standstill or average it |
 | Fuel used | `0x391` | byte 2, 8-bit rolling counter | not calibrated | rate follows engine load (0.94 correlation) |
 | Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; read positive in reverse too; which wheel is which is from the opendbc map, not checked |
-| Brake pressed | `0x12A` | bit 38 | confirmed | set while the car slows down |
-| Accelerator pedal | `0x020` | 10 bits, start bit 17, scale unknown | confirmed | rests at 83–85, reached 336, at rest while braking, rises with acceleration |
+| Brake pressed | `0x12A` | bit 38 | confirmed | set while the car slows down; `0x160` byte 7 bit 1 follows it |
+| Accelerator pedal | `0x020` | 10 bits, start bit 17, scale unknown | confirmed | rests at 83–85, reached 336, at rest while braking, rises with acceleration; `0x115`, 12 bits, start bit 19, follows it |
 | Gear | `0x063` | byte 5, low 4 bits: 8–13 = gears 1–6, 14 = reverse | confirmed | each forward gear has its own engine speed / vehicle speed ratio, from about 116 (1st, torque converter slipping) to 17.7 rpm per km/h (6th); in reverse the yaw sensor runs opposite to the turning rate from the rear wheel speeds; 8 is also shown at standstill; park and neutral not checked |
 | Indicators | `0x40F` | 2 bits, start bit 33: 0 = off, 1 = left, 3 = right | confirmed | all nine uses matched the direction of the turn; on for 5–17 s at a time while driving; shows that an indicator is on, not each flash |
 | High beam | `0x496` | bit 23 | confirmed | on twice in one drive, matching the two times it was used |
@@ -67,8 +68,10 @@ Start bits use the same DBC notation as the fast bus.
 
 | Signal | CAN ID | Bits and scaling | Status | Evidence |
 |---|---|---|---|---|
-| Vehicle speed | `0x310` | bytes 3–4 × 0.01 km/h | confirmed | gives 0.99 and 1.00 km between odometer steps, 0 when parked |
+| Vehicle speed | `0x310` | bytes 3–4 × 0.01 km/h | confirmed | gives 0.99 and 1.00 km between odometer steps, 0 when parked; same value in `0x06F` bytes 1–2 |
 | Engine speed | `0x0FD` | 13 bits, start bit 44, 1 rpm | confirmed | idles at 750 like `0x12A` on the fast bus, reads 0 with the engine off, and gives the same rpm per km/h as gears 4–6 |
+| Tank level | `0x496` | byte 3 = sender A, byte 1 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 25–27% with the tank at 25%, 95% at 98%; during a fill sender A went to 170 first, then sender B climbed step by step; sender A swings with acceleration while driving |
+| Coolant temperature | `0x458` | byte 0 − 40 °C (same value in `0x490` byte 2) | candidate | 72 °C, then 85 to 94 °C on a drive, then 81–82 °C parked, in step with the fast bus within a minute of each recording |
 | Odometer | `0x315` | bytes 5–7, km (same value in `0x455`, `0x4C0`) | confirmed | matched the dashboard, steps once per km |
 | Range | `0x3C0` | 10 bits: low 2 bits of byte 0 + byte 1, km | confirmed | matched 230 km and 830 km |
 | Trip meter T1 | `0x4E5` | bytes 4–5, low 14 bits × 0.1 km | confirmed | matched, and went to 0.0 on reset |
@@ -78,7 +81,7 @@ Start bits use the same DBC notation as the fast bus.
 | Headlights | `0x153` | byte 1, bit 0 | confirmed | set and cleared with the switch |
 | Indicator flash | `0x023` | byte 3: bit 6 = left, bit 7 = right | confirmed | toggles 0.3 s on / 0.3 s off while an indicator is on |
 | Trip computer thumbwheel | `0x110` | byte 5, bits 1–5, click counter | confirmed | one step per click, wraps after 31 |
-| Outside temperature | `0x4A0` | byte 4, raw ÷ 2 − 82 °C | weak candidate | 166 at 1 °C, 164 at 0 °C; scale from two points. Barely moved for over 30 minutes, then dropped within seconds at a fuel stop, so it may be something else |
+| Tank sender B, raw | `0x4A0` | 10 bits, start bit 33, falls as the tank fills | candidate | 734 with that side empty, fell in step with sender B during a fill, 60–77 when full; bytes 6–7 (low 10 bits) look like the same for sender A, about 237 before and 60 after |
 | Average fuel use | `0x3C0` | byte 3 × 0.1 L/100 km | candidate | matched the trip computer once |
 | Average speed | `0x4E5` | byte 1, km/h | candidate | matched the trip computer once |
 | Distance to service | `0x3C0` | bytes 4–5, low 14 bits, km | candidate | counts down 1 per km (3010 to 3003); not compared with the service interval |
@@ -89,6 +92,8 @@ has the same layout.
 ## Ruled out
 
 - `0x245` byte 1 as outside temperature: unchanged while the display went from 1 to 0 °C.
+- `0x4A0` byte 4 as outside temperature: its low 2 bits are the top of the raw tank sender reading, so it only moved
+  at a fill.
 - `0x458`, `0x2A0`, `0x264` as tank level: none moved when the tank was filled.
 - `0x322`, `0x325`, `0x4A3`, `0x140` (fast bus) as tank level: no byte followed the fill from 25% to 98%. `0x140` is
   identical; the others differ only in counters, status bits or a single step.
@@ -98,8 +103,7 @@ has the same layout.
 ## Not found on the slow bus
 
 - Which trip computer page is on display: only the thumbwheel clicks are sent.
-- Tank level: not identified. `0x330` byte 0 (80 → 112) and `0x455` byte 3 (0 → 1) changed across the fill and are
-  unexplained.
+- Outside temperature.
 
 ## How to record
 
@@ -129,10 +133,14 @@ it sends no data.
 ## Open work
 
 - **Fuel counter calibration:** log every drive between two fill-ups to the click; litres ÷ total counts gives
-  millilitres per count.
-- **Tank level:** not found yet. Record the fast bus across a refuel, from before switching off until a minute after
-  restarting.
-- **Tank level leads:** watch `0x330` byte 0 and `0x455` byte 3 on the slow bus across a second refuel.
+  millilitres per count. The tank level in `0x496` gives a rough check in between.
+- **Tank level:** check the scale against the litres added at a fill-up, and whether the two senders count equally.
+- **Unexplained at a fill:** `0x330` byte 0 (80 → 112) and `0x455` byte 3 (0 → 1) on the slow bus changed at the
+  restart after refuelling.
+- **Unidentified, fast bus:** `0x471` byte 6 rose steadily over an hour (65 → 114; 25 → 74 °C with a −40 offset, so
+  possibly oil or gearbox temperature); `0x3EE` byte 4 also rose steadily (119 → 157).
+- **Unidentified, slow bus:** `0x060` byte 5 and `0x48A` byte 5 fell together over 40 minutes (202 → 143, 167 → 120);
+  `0x24B` byte 3 is 0 at idle and up to 180 while driving.
 - **Gear:** find the values for park and neutral.
 - **Accelerator:** find the raw value at full pedal, with the ignition on and the engine off.
 - **Doors, parking brake:** not operated in any recording so far; the 2015 V60 map has IDs to check (`0x3EE`, `0x2EE`).
@@ -140,7 +148,7 @@ it sends no data.
   fast-bus recordings.
 - **Speedometer offset:** compare the dashboard with the bus at steady low speeds.
 - **Distance to service:** compare with the value in VIDA.
-- **Outside temperature:** confirm the scale at a temperature several degrees away.
+- **Outside temperature:** not found; record across a change of several degrees.
 - **Trip averages:** confirm by resetting the trip computer averages.
 
 ## Credits
