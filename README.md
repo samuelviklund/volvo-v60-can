@@ -119,7 +119,8 @@ has the same layout.
 These are values the modules give when asked, with known scaling. They can serve as a reference for the broadcast
 signals above. None has been read on this car yet, and reading them means sending requests to the car.
 
-The modules answer "read data by identifier" (service `0x22`) on the bus they sit on.
+The modules answer "read data by identifier" (service `0x22`) on the bus they sit on. Values are big-endian and
+unsigned unless marked signed. Some identifiers may not answer on every software version.
 
 | Module | Bus | Request ID | Reply ID |
 |---|---|---|---|
@@ -127,32 +128,154 @@ The modules answer "read data by identifier" (service `0x22`) on the bus they si
 | Brake control module (BCM) | fast | `0x760` | `0x768` |
 | Engine control module (ECM) | fast | `0x7E0` | `0x7E8` |
 | Transmission control module (TCM) | fast | `0x7E1` | `0x7E9` |
+| Steering angle sensor (SAS) | fast | `0x797` | `0x79F` |
+| Power steering control module (PSCM) | fast | `0x730` | `0x738` |
+| Park brake module (EPB) | fast | `0x756` | `0x75E` |
 | Driver information module (DIM) | slow | `0x720` | `0x728` |
+| Climate control module (CCM) | slow | `0x733` | `0x73B` |
 
-| Value | Module | Identifier | Size and scaling |
-|---|---|---|---|
-| Tank sender A | CEM | `0x4117` | 2 bytes, raw × 5 ÷ 1023 V |
-| Tank sender B | CEM | `0x4118` | 2 bytes, raw × 5 ÷ 1023 V |
-| Battery voltage | CEM | `0x402A` | 1 byte, raw ÷ 20 + 6 V |
-| Wiper switch inputs | CEM | `0xA460` | bit flags |
-| Wiper outputs | CEM | `0xA461` | bit flags |
-| Lamp outputs | CEM | `0x7151` | bit flags, with low beam, high beam, position lamps and indicators separate |
-| High beam switch | CEM | `0x711C` | 1 byte, code |
-| Doors and locks | CEM | `0xC150` | bit flags: each door, tailgate, lock and unlock switches |
-| Key position | CEM | `0x411F` | 1 byte: 0 = out, 1 = in, 2 = accessory, 3 = ignition on, 4 = cranking |
-| Outside temperature | BCM | `0xDD05` | 1 byte, raw − 40 °C |
-| Steering wheel angle | BCM | `0x3302` | 2 bytes, raw × 0.1 − 780° |
-| Forward acceleration | BCM | `0x2B11` | 2 bytes signed, raw × 0.001 g |
-| Yaw rate | BCM | `0x2B0B` | 2 bytes signed, scale uncertain |
-| Sideways acceleration | BCM | `0x2B0C` | 2 bytes signed, scale uncertain |
-| Coolant temperature | ECM | `0xD954` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
-| Engine oil temperature | ECM | `0xD9DC` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
-| Engine torque | ECM | `0xD952` | 2 bytes, raw ÷ 10 Nm |
-| Gearbox oil temperature | TCM | `0x1E3F` | 2 bytes signed, °C |
-| Gear display | TCM | `0x6310` | 1 byte: 0 = P, 1 = R, 2 = N, 3 = D, higher = manual gears |
-| Fuel level | DIM | `0xEE11` | 2 bytes, raw × 0.2 L |
-| Consumed fuel | DIM | `0xEE1D` | 2 bytes, unit unknown |
-| Distance since last service | DIM | `0x630E` | first 2 bytes, km; months and engine hours follow |
+### Central electronic module (CEM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Tank sender A | `0x4117` | 2 bytes, raw × 5 ÷ 1023 V |
+| Tank sender B | `0x4118` | 2 bytes, raw × 5 ÷ 1023 V |
+| Battery voltage | `0x402A` | 1 byte, raw ÷ 20 + 6 V |
+| Battery current | `0x4090` | 2 bytes, raw ÷ 16 − 512 A |
+| Battery state of charge, estimated | `0x4028` | 1 byte, % |
+| Battery temperature, estimated | `0x4029` | 1 byte, raw − 40 °C |
+| Support battery voltage | `0x417E` | 1 byte, raw ÷ 10 V |
+| Requested charge voltage | `0x411D` | 1 byte, raw × 0.1 V |
+| Key position | `0x411F` | 1 byte: 0 = out, 1 = in, 2 = accessory, 3 = ignition on, 4 = cranking |
+| Doors and locks | `0xC150` | bit flags: each door, tailgate, lock and unlock switches |
+| Lamp outputs | `0x7151` | bit flags, with low beam, high beam, position lamps and indicators separate |
+| Lighting switch inputs | `0x7150` | bit flags: indicator switch left and right, hazard switch |
+| High beam switch | `0x711C` | 1 byte, code |
+| Brake light status | `0x2B1E` | 1 byte, bit flags |
+| Cruise control switches | `0x4128` | 1 byte, bit flags |
+| Wiper switch inputs | `0xA460` | bit flags |
+| Wiper outputs | `0xA461` | bit flags |
+| Clutch pedal | `0x2B26` | 1 byte, raw × 0.5 % |
+| Ambient light sensor | `0x721C` | 2 bytes, raw × 5 ÷ 1023 V |
+| Twilight sensor | `0x412A` | 2 bytes, V |
+
+### Brake control module (BCM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Wheel speed, left front | `0x2B06` | 1 byte, km/h |
+| Wheel speed, right front | `0x2B07` | 1 byte, km/h |
+| Wheel speed, left rear | `0x2B08` | 1 byte, km/h |
+| Wheel speed, right rear | `0x2B09` | 1 byte, km/h |
+| Vehicle speed | `0xF40D` | 1 byte, km/h |
+| Brake line pressure | `0x2B0D` | 2 bytes signed, raw ÷ 3 bar |
+| Brake pedal position | `0x2B35` | 2 bytes, raw × 0.04 mm |
+| Steering wheel angle | `0x3302` | 2 bytes, raw × 0.1 − 780° |
+| Forward acceleration | `0x2B11` | 2 bytes signed, raw × 0.001 g |
+| Yaw rate | `0x2B0B` | 2 bytes signed, scale uncertain |
+| Sideways acceleration | `0x2B0C` | 2 bytes signed, scale uncertain |
+| Roll rate | `0x2800` | 2 bytes signed, raw × 0.2 °/s |
+| Outside temperature | `0xDD05` | 1 byte, raw − 40 °C |
+| Supply voltage | `0xDD02` | 1 byte, raw × 0.25 V |
+
+### Engine control module (ECM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Engine speed, averaged | `0xD96F` | 2 bytes, rpm |
+| Engine torque | `0xD952` | 2 bytes, raw ÷ 10 Nm |
+| Accelerator pedal | `0xD929` | 2 bytes, raw ÷ 81.92 % |
+| Vehicle speed | `0xDA2F` | 2 bytes, raw ÷ 100 km/h |
+| Injection mass | `0xD9BE` | 2 bytes, raw ÷ 100 mg per stroke |
+| Fuel mass set value | `0xD9C0` | 2 bytes signed, raw ÷ 100 mg per stroke |
+| Air mass flow | `0xD915` | 2 bytes, raw ÷ 10 kg/h |
+| Air mass per cylinder | `0xD916` | 2 bytes, raw ÷ 10 mg per stroke |
+| Boost pressure | `0xD941` | 2 bytes signed, raw ÷ 10 kPa |
+| Boost pressure, desired | `0xD9E4` | 2 bytes, raw ÷ 10 kPa |
+| Rail pressure | `0xDA02` | 2 bytes signed, raw × 100 hPa |
+| Rail pressure, setpoint | `0xD9FF` | 2 bytes, raw × 100 hPa |
+| Atmospheric pressure | `0xD937` | 2 bytes, hPa |
+| Throttle valve position | `0xDA18` | 2 bytes, raw ÷ 81.92 % |
+| EGR valve duty cycle | `0xD96E` | 2 bytes, raw ÷ 81.92 % |
+| Coolant temperature | `0xD954` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Engine oil temperature | `0xD9DC` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Intake air temperature | `0xD9AA` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Fuel temperature | `0xD99C` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Outside air temperature, as received | `0xD99B` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Exhaust temperature before the catalyst | `0xD9E3` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Exhaust temperature before the particulate filter | `0xD9F9` | 2 bytes, (raw − 2731.4) ÷ 10 °C |
+| Soot mass in the particulate filter | `0xD9F2` | 2 bytes signed, raw ÷ 100 g |
+| Particulate filter differential pressure | `0xD9F3` | 2 bytes signed, hPa |
+| Oil level | `0xD9DB` | 2 bytes, raw ÷ 10 mm |
+| Alternator current | `0xD924` | 2 bytes, raw × 0.01 A |
+| Battery voltage | `0xD93B` | 2 bytes, raw ÷ 51.15 V |
+
+### Transmission control module (TCM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Gear display | `0x6310` | 1 byte: 0 = P, 1 = R, 2 = N, 3 = D, higher = manual gears |
+| Gear ratio, measured | `0x1E16` | 2 bytes, raw ÷ 4096 |
+| Gear ratio, commanded | `0x1E19` | 2 bytes, raw ÷ 1000 |
+| Input shaft speed | `0x1E2F` | 2 bytes, rpm |
+| Output shaft speed | `0x1E1B` | 2 bytes, rpm |
+| Torque converter slip | `0x1E14` | 2 bytes signed, rpm |
+| Torque converter lock-up | `0x1E24` | 1 byte: 0 = open, 1 = slipping, 3 = locked |
+| Gearbox oil temperature | `0x1E3F` | 2 bytes signed, °C |
+| Engine speed | `0xDD8C` | 2 bytes, rpm |
+| Crankshaft torque | `0xDD8D` | 2 bytes signed, raw ÷ 10 Nm |
+| Accelerator pedal | `0xDD8E` | 2 bytes, raw × 0.1 % |
+| Calculated load | `0xE50F` | 1 byte, raw × 100 ÷ 255 % |
+| Vehicle speed | `0xDD84` | 2 bytes, raw × 0.1 km/h |
+| Coolant temperature | `0xF405` | 1 byte, raw − 40 °C |
+
+### Steering angle sensor (SAS)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Steering wheel angle | `0x203A` | first 2 bytes, raw × 45 ÷ 1024°; rate and status follow |
+| Steering wheel angle, sensor signals | `0xEE30` | first 2 bytes, raw × 0.04395°; velocity and status follow |
+
+### Power steering control module (PSCM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Steering wheel rotation speed | `0x3301` | 1 byte, raw × 4 °/s |
+| Pump motor current | `0x4139` | 1 byte, raw × 0.5 A |
+| Pump motor speed | `0x413C` | 1 byte, raw × 20 rpm |
+| Pump motor temperature | `0xD11C` | 1 byte, raw − 40 °C |
+
+### Park brake module (EPB)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Park brake motor current, left | `0x2B33` | 2 bytes, raw × 0.01 A |
+| Park brake motor current, right | `0x2B34` | 2 bytes, raw × 0.01 A |
+| Rear brake disc temperature, left | `0x2B37` | 2 bytes, °C |
+| Rear brake disc temperature, right | `0x2B38` | 2 bytes, °C |
+
+### Driver information module (DIM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Fuel level | `0xEE11` | 2 bytes, raw × 0.2 L |
+| Tank sender, pump side | `0x61D1` | 2 bytes, raw × 0.1 L |
+| Tank sender, ejector side | `0x61D0` | 2 bytes, raw × 0.1 L |
+| Tank sender, pump side, raw | `0x61CB` | 2 bytes, ohm |
+| Tank sender, ejector side, raw | `0x61CA` | 2 bytes, ohm |
+| Consumed fuel | `0xEE1D` | 2 bytes, unit unknown |
+| Distance since last service | `0x630E` | first 2 bytes, km; months and engine hours follow |
+| Odometer | `0x61BB` | 3 bytes, km |
+
+### Climate control module (CCM)
+
+| Value | Identifier | Size and scaling |
+|---|---|---|
+| Cabin temperature | `0x9A1B` | 2 bytes, raw ÷ 64 − 100 °C |
+| Evaporator temperature | `0xD998` | 2 bytes, raw ÷ 64 − 100 °C |
+| Requested fan speed | `0xD950` | 2 bytes, raw ÷ 64 % |
+| In-car temperature | `0xDD04` | 1 byte, raw − 40 °C |
+| Outdoor temperature | `0xDD05` | 1 byte, raw − 40 °C |
 
 ## How to record
 
