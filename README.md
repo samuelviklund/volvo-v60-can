@@ -142,6 +142,10 @@ unsigned unless marked signed. Some identifiers may not answer on every software
 | Park assist module (PAM) | slow | `0x736` | `0x73E` |
 | Combustion preheater module (CPM) | slow | `0x7E3` | `0x7EB` |
 
+The engine, transmission and brake modules can also stream chosen identifiers repeatedly after one request ("read
+data by periodic identifier"), on IDs of their own: `0x6A0`–`0x6A2` for the ECM, `0x6A4`–`0x6A7` for the TCM and
+`0x6B0`–`0x6B1` for the BCM. These IDs are silent in the recordings so far. The request format is not worked out.
+
 ### Central electronic module (CEM)
 
 | Value | Identifier | Size and scaling |
@@ -166,6 +170,7 @@ unsigned unless marked signed. Some identifiers may not answer on every software
 | Clutch pedal | `0x2B26` | 1 byte, raw × 0.5 % |
 | Ambient light sensor | `0x721C` | 2 bytes, raw × 5 ÷ 1023 V |
 | Twilight sensor | `0x412A` | 2 bytes, V |
+| Car configuration | `0xF106` | long reply, about one byte per numbered parameter (205 of them): fuel tank volume, tyre circumference, gearbox type, heated seats, additional heater, parking assistance and other options |
 
 ### Brake control module (BCM)
 
