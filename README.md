@@ -90,7 +90,7 @@ Start bits use the same DBC notation as the fast bus.
 | Ignition on | `0x153` | byte 0, bit 2 (about 25 bits in other IDs move with it, such as `0x100` byte 1 bit 7) | candidate | cleared 24 s after the engine stopped and set again 3 s before the restart; from timing alone |
 | Locked or going to sleep | `0x2D5` | byte 0, bits 3–4 (`0x310` byte 1 bit 6 moves with them) | candidate | cleared 4 s before the bus went quiet and set again when it woke; from timing alone |
 | Trip computer thumbwheel | `0x110` | byte 5, bits 1–5, click counter | confirmed | one step per click, wraps after 31 |
-| Tank sender B, raw | `0x4A0` | 10 bits, start bit 33, falls as the tank fills | candidate | 734 with that side empty, fell in step with sender B during a fill, 60–77 when full; bytes 6–7 (low 10 bits) look like the same for sender A, about 237 before and 60 after |
+| Tank sender B, raw | `0x4A0` | 10 bits, start bit 33, falls as the tank fills; likely the sender voltage, raw × 5 ÷ 1023 V | candidate | 734 with that side empty, fell in step with sender B during a fill, 60–77 when full; bytes 6–7 (low 10 bits) look like the same for sender A, about 237 before and 60 after |
 | Average fuel use | `0x3C0` | byte 3 × 0.1 L/100 km | candidate | matched the trip computer once |
 | Average speed | `0x4E5` | byte 1, km/h | candidate | matched the trip computer once |
 | Distance to service | `0x3C0` | bytes 4–5, low 14 bits, km | candidate | counts down 1 per km (3010 to 3003); not compared with the service interval |
@@ -113,6 +113,31 @@ has the same layout.
 
 - Which trip computer page is on display: only the thumbwheel clicks are sent.
 - Outside temperature.
+
+## Diagnostic identifiers
+
+These are values the modules give when asked, with known scaling. They can serve as a reference for the broadcast
+signals above. None has been read on this car yet, and reading them means sending requests to the car.
+
+Both modules are on the fast bus and answer "read data by identifier" (service `0x22`).
+
+| Module | Request ID | Reply ID |
+|---|---|---|
+| Central electronic module (CEM) | `0x726` | `0x72E` |
+| Brake control module (BCM) | `0x760` | `0x768` |
+
+| Value | Module | Identifier | Size and scaling |
+|---|---|---|---|
+| Tank sender A | CEM | `0x4117` | 2 bytes, raw × 5 ÷ 1023 V |
+| Tank sender B | CEM | `0x4118` | 2 bytes, raw × 5 ÷ 1023 V |
+| Battery voltage | CEM | `0x402A` | 1 byte, raw ÷ 20 + 6 V |
+| Wiper switch inputs | CEM | `0xA460` | bit flags |
+| Wiper outputs | CEM | `0xA461` | bit flags |
+| Outside temperature | BCM | `0xDD05` | 1 byte, raw − 40 °C |
+| Steering wheel angle | BCM | `0x3302` | 2 bytes, raw × 0.1 − 780° |
+| Forward acceleration | BCM | `0x2B11` | 2 bytes signed, raw × 0.001 g |
+| Yaw rate | BCM | `0x2B0B` | 2 bytes signed, scale uncertain |
+| Sideways acceleration | BCM | `0x2B0C` | 2 bytes signed, scale uncertain |
 
 ## How to record
 
@@ -139,6 +164,10 @@ Use the right bit rate for each bus: a wrong bit rate makes the adapter flag eve
 the bus. In listen-only mode the adapter still acknowledges frames at the hardware level, as every CAN node does;
 it sends no data.
 
+To read the diagnostic identifiers while recording, start the fast-bus bridge with `--transmit` and run
+`tools/poll.py mongoose0` beside `candump`. This sends requests to the car; `tools/poll.py --dry-run` prints them
+without sending. The script has not been run against the car yet.
+
 ## Open work
 
 - **Fuel counter calibration:** log every drive between two fill-ups to the click; litres ÷ total counts gives
@@ -151,6 +180,8 @@ it sends no data.
 - **Unidentified, slow bus:** `0x060` byte 5 and `0x48A` byte 5 fell together over 40 minutes (202 → 143, 167 → 120);
   `0x24B` byte 3 is 0 at idle and up to 180 while driving.
 - **Gear:** find the values for park and neutral.
+- **Diagnostic identifiers:** poll them while recording to settle the yaw and acceleration scales, find outside
+  temperature and the wiper signal, and check the tank sender voltages.
 - **Accelerator:** find the raw value at full pedal, with the ignition on and the engine off.
 - **Doors, locking, ignition:** the slow-bus candidates come from one fuel stop with no notes. Record the slow bus
   while opening each door, locking, unlocking and switching the ignition on, noting the time of each.
