@@ -42,7 +42,7 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; read positive in reverse too; which wheel is which is from the opendbc map, not checked |
 | Brake pressed | `0x12A` | bit 38 | confirmed | set while the car slows down; `0x160` byte 7 bit 1 follows it |
 | Accelerator pedal | `0x020` | 10 bits, start bit 17, scale unknown | confirmed | rests at 83–85, reached 336, at rest while braking, rises with acceleration; `0x115`, 12 bits, start bit 19, follows it |
-| Gear | `0x063` | byte 5, low 4 bits: 8–13 = gears 1–6, 14 = reverse | confirmed | each forward gear has its own engine speed / vehicle speed ratio, from about 116 (1st, torque converter slipping) to 17.7 rpm per km/h (6th); in reverse the yaw sensor runs opposite to the turning rate from the rear wheel speeds; 8 is also shown at standstill; park and neutral not checked |
+| Gear | `0x063` | byte 5, low 4 bits: 8–13 = gears 1–6, 14 = reverse | confirmed | each forward gear has its own engine speed / vehicle speed ratio, from about 116 (1st, torque converter slipping) to 17.7 rpm per km/h (6th); in reverse the yaw sensor runs opposite to the turning rate from the rear wheel speeds; 8 is also shown at standstill; park and neutral not checked; `0x160` bit 12 is set in reverse in both drives, `0x148` bit 38 in one |
 | Indicators | `0x40F` | 2 bits, start bit 33: 0 = off, 1 = left, 3 = right | confirmed | all nine uses matched the direction of the turn; on for 5–17 s at a time while driving; shows that an indicator is on, not each flash |
 | High beam | `0x496` | bit 23 | confirmed | on twice in one drive, matching the two times it was used |
 | Coolant temperature | `0x3D3` | byte 4 − 40 °C | candidate | warmed from 52 to 87 °C, then 82–83 °C at idle |
@@ -51,6 +51,7 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Sideways acceleration | `0x150` | 10 bits, start bit 17, about 0.04 m/s² per step, centre near 512 | candidate | follows speed × turning rate; scale approximate |
 | Forward acceleration | `0x299` | 10 bits, start bit 25, about 0.038 m/s² per step, centre near 511 | candidate | follows the change in vehicle speed; scale approximate |
 | Cruise on, cruise cancel | `0x127` | bit 58 = on, bit 60 = cancel | candidate | one press of each seen; the 2015 map has these at bits 59 and 61 |
+| Cruise engaged | `0x12A` | bit 21 (same in `0x167` bit 53) | confirmed | on at each set, off at the cancel press, and off again 0.1 s after the brake was pressed |
 | Start/stop function | `0x322` | byte 1, bit 0: 1 = on, 0 = switched off | confirmed | went to 0 when the start/stop button was pressed, about 6 s after an auto stop ended |
 | Auto stop, meaning unclear | `0x322` | byte 0, bit 2 | candidate | went from 1 to 0 just before an auto stop and back to 1 just after the restart, but was also 0 for a whole earlier drive with the engine running; possibly "auto stop available" |
 
@@ -80,6 +81,9 @@ Start bits use the same DBC notation as the fast bus.
 | Clock with seconds | `0x2E7` | byte 4 = hours, byte 3 = minutes, byte 2 = seconds | confirmed | stayed 11–12 s ahead of the laptop clock in five recordings |
 | Headlights | `0x153` | byte 1, bit 0 | confirmed | set and cleared with the switch |
 | Indicator flash | `0x023` | byte 3: bit 6 = left, bit 7 = right | confirmed | toggles 0.3 s on / 0.3 s off while an indicator is on |
+| Driver door closed | `0x110` | byte 6, bit 0: 1 = closed | candidate | 0 for 5 s after the engine was stopped at a fuel stop and for 3 s just before the restart; 1 in every other recording |
+| Ignition on | `0x153` | byte 0, bit 2 (about 25 bits in other IDs move with it, such as `0x100` byte 1 bit 7) | candidate | cleared 24 s after the engine stopped and set again 3 s before the restart; from timing alone |
+| Locked or going to sleep | `0x2D5` | byte 0, bits 3–4 (`0x310` byte 1 bit 6 moves with them) | candidate | cleared 4 s before the bus went quiet and set again when it woke; from timing alone |
 | Trip computer thumbwheel | `0x110` | byte 5, bits 1–5, click counter | confirmed | one step per click, wraps after 31 |
 | Tank sender B, raw | `0x4A0` | 10 bits, start bit 33, falls as the tank fills | candidate | 734 with that side empty, fell in step with sender B during a fill, 60–77 when full; bytes 6–7 (low 10 bits) look like the same for sender A, about 237 before and 60 after |
 | Average fuel use | `0x3C0` | byte 3 × 0.1 L/100 km | candidate | matched the trip computer once |
@@ -143,7 +147,9 @@ it sends no data.
   `0x24B` byte 3 is 0 at idle and up to 180 while driving.
 - **Gear:** find the values for park and neutral.
 - **Accelerator:** find the raw value at full pedal, with the ignition on and the engine off.
-- **Doors, parking brake:** not operated in any recording so far; the 2015 V60 map has IDs to check (`0x3EE`, `0x2EE`).
+- **Doors, locking, ignition:** the slow-bus candidates come from one fuel stop with no notes. Record the slow bus
+  while opening each door, locking, unlocking and switching the ignition on, noting the time of each.
+- **Doors, parking brake (fast bus):** not operated in any recording so far; the 2015 V60 map has IDs to check (`0x3EE`, `0x2EE`).
 - **Wipers:** used, but the signal is not found yet. The bits in the 2015 V60 map (`0x39B`) never changed in the
   fast-bus recordings.
 - **Speedometer offset:** compare the dashboard with the bus at steady low speeds.
