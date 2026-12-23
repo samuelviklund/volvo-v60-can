@@ -32,12 +32,17 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 |---|---|---|---|---|
 | Engine speed | `0x12A` | 13 bits, start bit 52, 1 rpm | confirmed | matched the tachometer |
 | Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matched the speedometer |
-| Odometer (copy) | `0x3D2`, `0x3EE`, `0x415` | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
+| Odometer (copy) | `0x3D2` bytes 3–5; `0x3EE`, `0x415` bytes 5–7 | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
 | Fuel used | `0x391` | byte 2, 8-bit rolling counter | not calibrated | rate follows engine load (0.94 correlation) |
-| Tank level | `0x2C0` | byte 1, roughly 0.28 L per step | candidate | 71 at ~25%, 243 after adding 48.15 L |
-| Wheel speeds | `0x220`, `0x235` | 16 bits × 0.01, offset −327.68 km/h | candidate | from the opendbc 2015 V60 map, not checked |
+| Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; which wheel is which is from the opendbc map, not checked |
+| Brake pressed | `0x12A` | bit 38 | confirmed | set while the car slows down |
+| Accelerator pedal | `0x020` | 10 bits, start bit 17, scale unknown | confirmed | rests at 83–85, reached 336, at rest while braking, rises with acceleration |
+| Gear | `0x063` | byte 5, low 4 bits, minus 7 | confirmed | six values, each with its own engine speed / vehicle speed ratio, from 116 (1st) to 17.7 rpm per km/h (6th); park, reverse and neutral not checked |
+| Indicators | `0x40F` | 2 bits, start bit 33: 0 = off, 1 = left, 3 = right | candidate | on for 5–17 s at a time while driving; shows that an indicator is on, not each flash |
+| High beam | `0x496` | bit 23 | confirmed | on twice in one drive, matching the two times it was used |
+| Coolant temperature | `0x3D3` | byte 4 − 40 °C | candidate | warmed from 52 to 87 °C, then 82–83 °C at idle |
 
-Engine speed, vehicle speed and wheel speeds come from
+Engine speed, vehicle speed, wheel speeds, brake, accelerator, indicators and high beam come from
 [commaai/opendbc](https://github.com/commaai/opendbc) `volvo_v60_2015_pt.dbc` (MIT licence). They were checked
 against this car where marked.
 
@@ -53,19 +58,21 @@ against this car where marked.
 | Headlights | `0x153` | byte 1, bit 0 | confirmed | set and cleared with the switch |
 | Indicator stalk | `0x023` | byte 3: bit 6 = left, bit 7 = right | confirmed | set only while each position was held |
 | Trip computer thumbwheel | `0x110` | byte 5, bits 1–5, click counter | confirmed | one step per click, wraps after 31 |
-| Outside temperature | `0x4A0` | byte 4, raw ÷ 2 − 82 °C | candidate | 166 at 1 °C, 164 at 0 °C; scale from two points |
+| Outside temperature | `0x4A0` | byte 4, raw ÷ 2 − 82 °C | weak candidate | 166 at 1 °C, 164 at 0 °C; scale from two points. Barely moved for over 30 minutes, then dropped within seconds at a fuel stop, so it may be something else |
 | Average fuel use | `0x3C0` | byte 3 × 0.1 L/100 km | candidate | matched the trip computer once |
 | Average speed | `0x4E5` | byte 1, km/h | candidate | matched the trip computer once |
-| Unknown countdown | `0x3C0` | byte 5, −1 per km | unknown | possibly distance to service |
+| Distance to service | `0x3C0` | bytes 4–5, low 14 bits, km | candidate | counts down 1 per km (3010 to 3003); not compared with the service interval |
 
-The top 2 bits of each trip meter field are flags: they stayed set through a trip reset.
+The top 2 bits of each trip meter field are flags: they stayed set through a trip reset. The distance to service field
+has the same layout.
 
 ## Ruled out
 
 - `0x245` byte 1 as outside temperature: unchanged while the display went from 1 to 0 °C.
 - `0x458`, `0x2A0`, `0x264` as tank level: none moved when the tank was filled.
 - `0x322`, `0x325`, `0x4A3`, `0x140` (fast bus) as tank level: identical at 25% and 98%.
-- `0x020` as accelerator pedal (named so in the 2015 V60 map): reads 8.4% with the foot off the pedal.
+- `0x2C0` byte 1 as tank level: changed from 71 to 162 between two drives with no refuel in between. Bytes 0–5 hold a
+  pattern that stays fixed within a recording and changes between sessions.
 
 ## Not found on the slow bus
 
@@ -102,7 +109,12 @@ it sends no data.
 
 - **Fuel counter calibration:** log every drive between two fill-ups to the click; litres ÷ total counts gives
   millilitres per count.
-- **Tank level:** confirm that `0x2C0` byte 1 falls steadily as fuel is used, and fix its scale.
+- **Tank level:** not found yet. Record the fast bus across a refuel, from before switching off until a minute after
+  restarting.
+- **Accelerator:** find the raw value at full pedal, with the ignition on and the engine off.
+- **Doors, parking brake, wipers:** not operated in any recording so far; the 2015 V60 map has IDs to check
+  (`0x3EE`, `0x2EE`, `0x39B`).
+- **Distance to service:** compare with the value in VIDA.
 - **Outside temperature:** confirm the scale at a temperature several degrees away.
 - **Trip averages:** confirm by resetting the trip computer averages.
 
