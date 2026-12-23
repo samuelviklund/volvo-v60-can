@@ -284,6 +284,18 @@ unsigned unless marked signed. Some identifiers may not answer on every software
 | Requested fan speed | `0xD950` | 2 bytes, raw ÷ 64 % |
 | In-car temperature | `0xDD04` | 1 byte, raw − 40 °C |
 | Outdoor temperature | `0xDD05` | 1 byte, raw − 40 °C |
+| Seat level setting, left front | `0xD936` | 2 bytes: ventilation level, then heat level, each 0–3 |
+| Seat level setting, right front | `0xD935` | 2 bytes: ventilation level, then heat level, each 0–3 |
+| Seat level setting, second row left | `0xD938` | 2 bytes; second byte is the heat level, 0–3 |
+| Seat level setting, second row right | `0xD937` | 2 bytes; second byte is the heat level, 0–3 |
+| Seat settings, left front | `0x9A21` | 3 bytes: heat temperature in °C, then cushion and backrest ventilation speed, raw × 100 ÷ 255 % |
+| Seat settings, right front | `0x9A22` | 3 bytes: heat temperature in °C, then cushion and backrest ventilation speed, raw × 100 ÷ 255 % |
+| Seat heat timer, front | `0xD946` | 1 byte, minutes |
+| Seat heat timer, rear | `0xD947` | 1 byte, minutes |
+| Climate button states | `0xD973` | 2 bytes, bit flags: seat heat left and right, seat ventilation, auto, AC, defrost, recirculation and others |
+| LIN sub-node status | `0x9A1E` | bit flags: whether each seat heat module, damper motor and sensor is detected |
+
+The seat heat modules are LIN nodes under the climate control module, so the heaters are not commanded over CAN directly.
 
 ### Infotainment control module (ICM)
 
