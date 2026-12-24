@@ -13,7 +13,8 @@ Nothing was sent to the car: every recording was listen-only.
   an unofficial Linux J2534 driver with a SocketCAN bridge (`mongoose-socketcan`)
 - **Slow bus:** needs the driver's [pull request #2](https://github.com/dgcarr/Mongoose-USB-2-OBDII-Linux-Driver/pull/2)
   (MS-CAN pin switching)
-- **Logging:** `candump` from [can-utils](https://github.com/linux-can/can-utils), reading the bridge's SocketCAN interface
+- **Logging:** `candump` from [can-utils](https://github.com/linux-can/can-utils), reading the bridge's SocketCAN interface,
+  or `tools/v60_passive.py` (below)
 
 ## The two buses on the OBD port
 
@@ -445,6 +446,25 @@ The bridge prints `listen only` at startup, and its `to vehicle` count should st
 Use the right bit rate for each bus: a wrong bit rate makes the adapter flag every frame as an error and can disturb
 the bus. In listen-only mode the adapter still acknowledges frames at the hardware level, as every CAN node does;
 it sends no data.
+
+## Tools
+
+Python 3 scripts with no dependencies beyond the standard library. Logs are in candump `-l` format, so the tools read
+`candump` recordings and `candump` tools read theirs.
+
+| Script | Sends to the car | What it does |
+|---|---|---|
+| `tools/v60_passive.py` | no | Logs every frame and shows decoded values live: engine speed, speed, wheel speeds, tank level and the fuel counter on the fast bus; odometer, range, trip meters, clock and tank level on the slow bus (`--bus slow`). `--replay LOG` decodes a saved log, `--csv` writes the values to a CSV file, `--ids` lists each ID with its frame rate. It refuses to start while a bridge is running with `--transmit`. |
+| `tools/changes.py` | no | Finds what changed in a log around a moment, such as a button press: `tools/changes.py drive.log +120` lists bytes that changed only a few times near 120 s, and `--bits` lists single bits that were quiet before and active then. |
+| `tools/poll.py` | **yes** | Reads diagnostic identifiers (see below). |
+
+```sh
+tools/v60_passive.py --log drive-1.log                 # fast bus, live
+tools/v60_passive.py --bus slow --log body-1.log       # slow bus, live
+tools/v60_passive.py --replay drive-1.log --csv drive-1.csv --step 1
+```
+
+`--ml-per-count` turns the fuel counter into litres per hour and litres used, once it is calibrated.
 
 To read the diagnostic identifiers while recording, start the bridge with `--transmit` and run
 `tools/poll.py mongoose0` beside `candump` (add `--bus slow` when the bridge is on the slow bus). This sends requests to the car; `tools/poll.py --dry-run` prints them
