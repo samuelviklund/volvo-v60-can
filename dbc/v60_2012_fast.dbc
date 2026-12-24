@@ -99,7 +99,7 @@ CM_ SG_ 328 VehicleSpeed "confirmed: true speed; the dashboard shows 3.3-4.6 km/
 CM_ SG_ 336 YawRate "candidate: centre 2048 at standstill; scale from rear wheel speeds, assuming a 1.585 m track";
 CM_ SG_ 336 LatAccel "candidate: centre near 512; scale approximate";
 CM_ SG_ 359 CruiseSetSpeed "confirmed: true speed, whole km/h: 56 with 60 on the dashboard, 135 with 140";
-CM_ SG_ 522 BrakePressure "confirmed: unit unknown; rises with harder braking";
+CM_ SG_ 522 BrakePressure "confirmed: unit unknown; about 0.021 m/s2 of deceleration per step";
 CM_ SG_ 544 WheelSpeedRR "confirmed: within 1% of vehicle speed; which wheel is which from opendbc";
 CM_ SG_ 544 WheelSpeedLR "confirmed: within 1% of vehicle speed; which wheel is which from opendbc";
 CM_ SG_ 565 WheelSpeedRF "confirmed: within 1% of vehicle speed; which wheel is which from opendbc";
@@ -113,7 +113,7 @@ CM_ SG_ 979 AccPedalZeroBased "candidate: follows AccPedal; 0 at rest";
 CM_ SG_ 979 CoolantTemp "candidate: read 82 while the ECM reported 82.3 in one poll; 0.75 x raw - 24 fits that point too";
 CM_ SG_ 1039 Indicators "confirmed: on while an indicator is on, not each flash";
 CM_ SG_ 1137 GearboxOilTemp "candidate: read 75 while the TCM reported 75 in one poll; climbs slowly through a drive";
-CM_ SG_ 1141 EngineLoad "candidate: unit unknown; follows the fuel counter rate; 0 at idle";
+CM_ SG_ 1141 EngineLoad "candidate: unit unknown; follows fuel per revolution like torque; 0 at idle";
 CM_ SG_ 1174 HighBeam "confirmed: matched both uses in one drive";
 CM_ SG_ 1174 TankSenderA "confirmed: 0-170; swings with acceleration; level = (A + B) / 340";
 CM_ SG_ 1174 TankSenderB "confirmed: 0-170; level = (A + B) / 340";
