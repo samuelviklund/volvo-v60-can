@@ -69,6 +69,7 @@ IDENTIFIERS = [
 
 CONFIG_MODULE = "CEM"
 CONFIG_IDENTIFIER = 0xF106
+CONFIG_TIMEOUT = 3.0  # seconds; the reply is about 37 frames
 # (parameter number, name, meaning of each code). The reply starts with a byte count and a checksum,
 # then holds one byte per parameter, so parameter n is byte n + 1.
 CONFIG_PARAMETERS = [
@@ -182,7 +183,9 @@ def read_identifier(s, identifier):
         s.send(request)
         while True:
             reply = s.recv(4095)
-            if len(reply) >= 3 and reply[0] == POSITIVE_REPLY and reply[1:3] == request[1:]:
+            if len(reply) >= 3 and reply[0] == POSITIVE_REPLY:
+                if reply[1:3] != request[1:]:
+                    continue  # late answer to an earlier request
                 return reply[3:], ""
             if len(reply) >= 3 and reply[0] == NEGATIVE_REPLY:
                 if reply[2] == RESPONSE_PENDING:
@@ -191,6 +194,8 @@ def read_identifier(s, identifier):
             return b"", f"unexpected reply {reply.hex().upper()}"
     except TimeoutError:
         return b"", "no reply"
+    except OSError as error:
+        return b"", f"socket error: {error}"
 
 
 def print_request(module, identifier, name):
@@ -244,7 +249,7 @@ def main():
 
     if args.config:
         request_id, reply_id, _ = MODULES[CONFIG_MODULE]
-        return print_config(open_socket(args.interface, request_id, reply_id, args.timeout))
+        return print_config(open_socket(args.interface, request_id, reply_id, max(args.timeout, CONFIG_TIMEOUT)))
 
     sockets = {m: open_socket(args.interface, tx, rx, args.timeout) for m, (tx, rx, bus) in MODULES.items() if bus == args.bus}
     path = args.output or f"poll-{int(time.time())}.csv"
