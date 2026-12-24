@@ -18,6 +18,9 @@ BO_ 99 Gear: 8 Vector__XXX
  SG_ Gear : 43|4@0+ (1,0) [0|0] "" Vector__XXX
  SG_ GearSelector : 54|2@0+ (1,0) [0|0] "" Vector__XXX
 
+BO_ 112 StartStopButton: 8 Vector__XXX
+ SG_ StartStopButton : 18|1@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 295 CruiseButtons: 8 Vector__XXX
  SG_ CruiseSetPlus : 63|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ CruiseMinus : 48|1@0+ (1,0) [0|0] "" Vector__XXX
@@ -90,6 +93,7 @@ CM_ SG_ 16 SteeringRate "confirmed: unsigned, scale unknown; follows the rate of
 CM_ SG_ 32 AccPedal "confirmed: scale unknown; rests at 83-85, reached 462";
 CM_ SG_ 99 Gear "confirmed: gear engaged; 8-13 = gears 1-6, 14 = reverse; 8 also in P, N and at standstill";
 CM_ SG_ 99 GearSelector "confirmed: selector lever; same codes as the TCM gear display 0x6310 in a poll, and both P-R-N-D shifts in a drive";
+CM_ SG_ 112 StartStopButton "candidate: one press seen; on for 0.18 s, starting 61 ms before StartStopOn went to 0";
 CM_ SG_ 295 CruiseSetPlus "confirmed: set/+ button";
 CM_ SG_ 295 CruiseMinus "confirmed: - button";
 CM_ SG_ 295 CruiseOn "confirmed: one press at the start of each of two drives, each arming cruise; opendbc has bit 59";

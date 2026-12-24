@@ -69,6 +69,9 @@ IDENTIFIERS = [
     ("CEM", 0xA461, "wiper_outputs", 0, False, None, "hex"),
     ("CEM", 0x7151, "lamp_outputs", 0, False, None, "hex"),
     ("CEM", 0xC150, "doors_and_locks", 0, False, None, "hex"),
+    ("CEM", 0x41A9, "start_stop_inhibit_reasons", 0, False, None, "hex"),
+    # Counters in 36 bytes, logged as hex only; see README.md for the layout.
+    ("CEM", 0x4191, "start_stop_counters", 0, False, None, "hex"),
     # Slow bus.
     ("DIM", 0xEE11, "fuel_level", 2, False, lambda x: x * 0.2, "L"),
     ("DIM", 0x61D1, "tank_sender_pump_side", 2, False, lambda x: x * 0.1, "L"),

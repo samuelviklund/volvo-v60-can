@@ -61,6 +61,7 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Cruise engaged | `0x12A` | bit 21 (same in `0x167` bit 53) | confirmed | on at each set, off at the cancel press, and off again 0.1 s after the brake was pressed |
 | Wheel spin | `0x148` | bit 15 | candidate | on 16 times across two drives, about 2 s each, always while accelerating; the front wheels were 4–27% faster than the rears at the peak, against 0.6% normally; either traction control working or spin detected; the driver saw the wheel spin light come on a few times during these drives, times not matched |
 | Start/stop function | `0x322` | byte 1, bit 0: 1 = on, 0 = switched off | confirmed | went to 0 when the start/stop button was pressed, about 6 s after an auto stop ended |
+| Start/stop button | `0x070` | bit 18 (byte 2, bit 2) | candidate | one press in one recording: on for 0.18 s, starting 61 ms before the start/stop function above went to 0; not set in any other fast-bus recording (about 620,000 frames of this ID in all); nothing else in the frame changed with it |
 | Auto stop, meaning unclear | `0x322` | byte 0, bit 2 | candidate | went from 1 to 0 just before an auto stop and back to 1 just after the restart, but was also 0 for a whole earlier drive with the engine running; in a later drive it cleared at 125 km/h and then changed 10 more times at 64–92 km/h, so it does not only mark an auto stop; possibly "auto stop available" |
 
 The speeds on the bus are true speeds. The speedometer and the cruise control display, which agree with each other,
@@ -131,7 +132,8 @@ These are values the modules give when asked, with known scaling. They can serve
 signals above. Reading them means sending requests to the car. The fast-bus ones in `tools/poll.py` were read on this car
 on 24 December 2026: every request was answered. These have not been tried yet:
 
-- **Fast bus, added afterwards:** battery charge, temperature and current (CEM), brake line pressure (BCM), injection
+- **Fast bus, added afterwards:** battery charge, temperature and current, start/stop inhibit reasons
+  and counters (CEM), brake line pressure (BCM), injection
   mass, accelerator pedal and fuel temperature (ECM).
 - **Slow bus, all of them:** fuel level, the two tank senders in litres, consumed fuel and distance since service (DIM),
   and outside temperature (CCM).
@@ -177,6 +179,8 @@ data by periodic identifier"), on IDs of their own: `0x6A0`–`0x6A2` for the EC
 | Requested charge voltage | `0x411D` | 1 byte, raw × 0.1 V |
 | Key position | `0x411F` | 1 byte: 0 = out, 1 = in, 2 = accessory, 3 = ignition on, 4 = cranking |
 | Doors and locks | `0xC150` | bit flags: each door, tailgate, lock and unlock switches |
+| Start/stop inhibit reasons | `0x41A9` | 1 byte, bit flags, see below |
+| Start/stop counters | `0x4191` | 36 bytes, see below |
 | Lamp outputs | `0x7151` | bit flags, with low beam, high beam, position lamps and indicators separate |
 | Lighting switch inputs | `0x7150` | bit flags: indicator switch left and right, hazard switch |
 | High beam switch | `0x711C` | 1 byte, code |
@@ -188,6 +192,41 @@ data by periodic identifier"), on IDs of their own: `0x6A0`–`0x6A2` for the EC
 | Ambient light sensor | `0x721C` | 2 bytes, raw × 5 ÷ 1023 V |
 | Twilight sensor | `0x412A` | 2 bytes, V |
 | Car configuration | `0xF106` | 254 bytes, see below |
+
+#### Start/stop
+
+`0x41A9` gives the battery-related reasons for blocking start/stop, one bit each (bit 7 = most significant):
+
+| Bit | Reason |
+|---|---|
+| 7 | Support battery voltage too low |
+| 6 | Support battery average voltage too low |
+| 5 | Battery current too high |
+| 4 | Battery voltage too low |
+| 3 | Battery state of charge too low |
+| 2 | Battery capacity too low |
+| 1 | Battery voltage too low for a cold start |
+| 0 | Battery predicted to become too weak for a restart too soon into an auto stop |
+
+`0x4191` holds counters, big-endian and unsigned. "Standby" is taken to mean during an auto stop:
+
+| Bytes | Counter |
+|---|---|
+| 0–3 | Engine in standby |
+| 4–7 | Engine run requested while running |
+| 8–9 | Engine run requested in standby |
+| 10–11 | Engine run inhibited in standby |
+| 12–13 | Current too high in standby |
+| 14–15 | Voltage too low in standby |
+| 16–17 | State of charge too low while running |
+| 18–19 | State of charge too low in standby |
+| 20–21 | Battery capacity too low |
+| 22–23 | Cold crank capacity too low |
+| 24–25 | Support battery voltage too low in standby |
+| 26–27 | Support battery average voltage too low |
+| 28–29 | Warm crank capacity too low |
+| 30–31 | Driving cycles in battery refresh charging |
+| 32–35 | Spare |
 
 #### Car configuration
 
@@ -496,7 +535,7 @@ without sending. It has been run against this car: all requests were answered, e
 tried yet, listed under [Diagnostic identifiers](#diagnostic-identifiers), and the car configuration read
 back as a D5204T3 engine, TF-80SC gearbox and 68 L tank.
 
-A full round of the fast-bus values takes about 3 seconds. To follow something quicker, such as a pedal press, name the
+A full round of the fast-bus values takes 3 to 4 seconds. To follow something quicker, such as a pedal press, name the
 values to poll: `tools/poll.py --only accelerator_pedal,wiper_outputs mongoose0` reads each of the two about 4 times a second.
 
 ## Open work
@@ -527,6 +566,10 @@ values to poll: `tools/poll.py --only accelerator_pedal,wiper_outputs mongoose0`
 - **Doors, parking brake (fast bus):** not operated in any recording so far; the 2015 V60 map has IDs to check (`0x3EE`, `0x2EE`).
 - **Wipers:** used, but the signal is not found yet. The bits in the 2015 V60 map (`0x39B`) never changed in the
   fast-bus recordings.
+- **Start/stop button:** press it 4 times, 10 seconds apart, while recording the fast bus parked with the engine running,
+  to confirm `0x070` bit 18.
+- **Auto stop flag:** poll the inhibit reasons (`0x41A9`) while recording, to see whether they change with `0x322`
+  byte 0, bit 2.
 - **Speedometer offset:** measured from 60 to 140 km/h; check below 60, and check the bus speed against GPS.
 - **Distance to service:** compare with the value in VIDA.
 - **Outside temperature:** not found; the brake module reported 1 °C (`0xDD05`) in a poll and no fast-bus byte stayed
