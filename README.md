@@ -32,10 +32,10 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Signal | CAN ID | Bits and scaling | Status | Evidence |
 |---|---|---|---|---|
 | Engine speed | `0x12A` | 13 bits, start bit 52, 1 rpm | confirmed | matched the tachometer |
-| Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matches the odometer distance; the dashboard shows about 4 km/h more (see below); same value in `0x1D1` and `0x299` bytes 6–7 |
+| Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matches the odometer distance; the dashboard shows 3.3–4.6 km/h more between 60 and 140 (see below); same value in `0x1D1` and `0x299` bytes 6–7 |
 | Steering wheel angle | `0x010` | 14 bits, start bit 53, × 0.0445°; direction in bit 6 (0 = left, 1 = right) | confirmed | matches the turning rate worked out from the rear wheel speeds; scale from the opendbc map; read 15.8° while the brake module reported 16.7° in one poll, so the scale may be about 6% low |
 | Steering rate | `0x010` | 15 bits, start bit 22, unsigned, scale unknown | confirmed | follows the rate of change of the steering angle (0.99 correlation), whichever way the wheel turns |
-| Cruise set speed | `0x167` | 8 bits, start bit 0, km/h, true speed | confirmed | 56 with 60 on the dashboard, 96 with 100 |
+| Cruise set speed | `0x167` | 8 bits, start bit 0, km/h, true speed | confirmed | whole km/h, rounded down from the speed held: 56 with 60 on the display, 66 with 70, 76 with 80, 86 with 90, 96 with 100, 106 with 110, 115 with 119 and 120, 125 with 130, 135 with 140, 136 with 141 |
 | Cruise set/+ and − buttons | `0x127` | bit 63 = set/+, bit 48 = − | confirmed | each press after a set changed the set speed by 1 |
 | Brake pressure | `0x20A` | 10 bits, start bit 17, unit unknown | confirmed | rises with harder braking; same value in `0x148`, 10 bits, start bit 33 |
 | Odometer (copy) | `0x3D2` bytes 3–5; `0x3EE`, `0x415` bytes 5–7 | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
@@ -60,8 +60,9 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Start/stop function | `0x322` | byte 1, bit 0: 1 = on, 0 = switched off | confirmed | went to 0 when the start/stop button was pressed, about 6 s after an auto stop ended |
 | Auto stop, meaning unclear | `0x322` | byte 0, bit 2 | candidate | went from 1 to 0 just before an auto stop and back to 1 just after the restart, but was also 0 for a whole earlier drive with the engine running; possibly "auto stop available" |
 
-The speeds on the bus are true speeds. The dashboard adds about 4 km/h, checked at two cruise settings (60 and 100
-shown); the offset at low speed is not known.
+The speeds on the bus are true speeds. The speedometer and the cruise control display, which agree with each other,
+show more: 3.3 km/h more at 60, 3.7 at 70, 80 and 90, 3.9 at 100, 4.0 at 110, 4.1 at 120, 4.4 at 130 and 4.6 at 140.
+These come from the speed the car held at each cruise setting in one drive. Below 60 is not measured.
 
 Engine speed, vehicle speed, wheel speeds, steering angle, brake, brake pressure, accelerator, cruise set speed, cruise
 set/+ and − buttons, indicators, high beam and the start/stop function come from
@@ -509,7 +510,7 @@ back as a D5204T3 engine, TF-80SC gearbox and 68 L tank.
 - **Doors, parking brake (fast bus):** not operated in any recording so far; the 2015 V60 map has IDs to check (`0x3EE`, `0x2EE`).
 - **Wipers:** used, but the signal is not found yet. The bits in the 2015 V60 map (`0x39B`) never changed in the
   fast-bus recordings.
-- **Speedometer offset:** compare the dashboard with the bus at steady low speeds.
+- **Speedometer offset:** measured from 60 to 140 km/h; check below 60, and check the bus speed against GPS.
 - **Distance to service:** compare with the value in VIDA.
 - **Outside temperature:** not found; the brake module reported 1 °C (`0xDD05`) in a poll and no fast-bus byte stayed
   at the matching raw value (41). Poll it while recording the slow bus, or record across a change of several degrees.
