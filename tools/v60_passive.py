@@ -2,7 +2,8 @@
 """Passive CAN logger and decoder for a Volvo V60 D3 (2012, P3) on the mongoose-socketcan bridge.
 
 Never transmits: it opens a receive-only raw CAN socket, and refuses to start while any
-mongoose-socketcan bridge is running with --transmit. Run the bridge listen-only first:
+mongoose-socketcan bridge is running with --transmit (unless --allow-transmitting-bridge is given,
+e.g. to record beside tools/poll.py). Run the bridge listen-only first:
   sudo modprobe vcan
   sudo ip link add dev mongoose0 type vcan && sudo ip link set mongoose0 up
   ./build/mongoose-socketcan --stats 10 mongoose0
@@ -237,9 +238,13 @@ def transmitting_bridges():
 
 def live(a, db):
     bad = transmitting_bridges()
-    if bad:
+    if bad and not a.allow_transmitting_bridge:
         sys.exit("refusing to run: a bridge is running with --transmit, so frames written to the interface would "
-                 "reach the car. Restart it without --transmit.\n  " + "\n  ".join(bad))
+                 "reach the car. Restart it without --transmit, or pass --allow-transmitting-bridge to record "
+                 "anyway (this script still sends nothing).\n  " + "\n  ".join(bad))
+    if bad:
+        print("WARNING: a bridge is running with --transmit; anything else writing to "
+              f"{a.interface} reaches the car. This script only listens.\n  " + "\n  ".join(bad), file=sys.stderr)
     try:
         s = socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
         s.bind((a.interface,))
@@ -335,6 +340,9 @@ def main():
     ap.add_argument("--tank-window", type=float, default=30.0,
                     help="seconds to average the tank senders over (default 30); sender A swings when accelerating")
     ap.add_argument("--no-decode", action="store_true", help="log only; do not decode any signals")
+    ap.add_argument("--allow-transmitting-bridge", action="store_true",
+                    help="start even if a bridge runs with --transmit (e.g. beside tools/poll.py); prints a warning. "
+                         "This script still never sends")
     ap.add_argument("--ids", action="store_true", help="with --replay: print per-ID counts, rates and last data")
     a = ap.parse_args()
     db = load_dbc(a.dbc or DBC_FILES[a.bus])
