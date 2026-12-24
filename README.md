@@ -454,7 +454,7 @@ Python 3 scripts with no dependencies beyond the standard library. Logs are in c
 
 | Script | Sends to the car | What it does |
 |---|---|---|
-| `tools/v60_passive.py` | no | Logs every frame and shows decoded values live: engine speed, speed, wheel speeds, tank level and the fuel counter on the fast bus; odometer, range, trip meters, clock and tank level on the slow bus (`--bus slow`). `--replay LOG` decodes a saved log, `--csv` writes the values to a CSV file, `--ids` lists each ID with its frame rate. It refuses to start while a bridge is running with `--transmit`. |
+| `tools/v60_passive.py` | no | Logs every frame and decodes every signal in the DBC file for the bus (`--bus fast` or `slow`). The live line shows the main values; candidates get a `?`. Tank level is averaged over 30 s (`--tank-window`), since sender A swings when accelerating. It adds up the distance (from vehicle speed on the fast bus, the distance counter on the slow bus) and, on the fast bus, the fuel counts and counts per km. `--replay LOG` decodes a saved log and prints those totals at the end, `--csv` writes every value to a CSV file, `--ids` lists each ID with its frame rate. It refuses to start while a bridge is running with `--transmit`. |
 | `tools/changes.py` | no | Finds what changed in a log around a moment, such as a button press: `tools/changes.py drive.log +120` lists bytes that changed only a few times near 120 s, and `--bits` lists single bits that were quiet before and active then. |
 | `tools/poll.py` | **yes** | Reads diagnostic identifiers (see below). |
 
@@ -464,7 +464,14 @@ tools/v60_passive.py --bus slow --log body-1.log       # slow bus, live
 tools/v60_passive.py --replay drive-1.log --csv drive-1.csv --step 1
 ```
 
-`--ml-per-count` turns the fuel counter into litres per hour and litres used, once it is calibrated.
+`--ml-per-count` turns the fuel counter into litres per hour, litres used and L/100 km, once it is calibrated.
+
+## DBC files
+
+`dbc/v60_2012_fast.dbc` and `dbc/v60_2012_slow.dbc` hold the signals in the tables above in the standard DBC format, so
+SavvyCAN, cantools, Wireshark and similar tools can decode the logs too. Each signal's comment starts with its status:
+confirmed, candidate or not calibrated. The few signals that only repeat another one (the odometer and vehicle speed
+copies) are left out. When a finding changes, update both the table here and the DBC file.
 
 To read the diagnostic identifiers while recording, start the bridge with `--transmit` and run
 `tools/poll.py mongoose0` beside `candump` (add `--bus slow` when the bridge is on the slow bus). This sends requests to the car; `tools/poll.py --dry-run` prints them

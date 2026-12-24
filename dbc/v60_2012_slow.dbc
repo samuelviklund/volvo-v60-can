@@ -1,0 +1,95 @@
+VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_:
+
+BO_ 35 IndicatorFlash: 8 Vector__XXX
+ SG_ IndicatorFlashLeft : 30|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ IndicatorFlashRight : 31|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 253 Engine: 8 Vector__XXX
+ SG_ EngineSpeed : 44|13@0+ (1,0) [0|0] "rpm" Vector__XXX
+
+BO_ 272 Controls: 8 Vector__XXX
+ SG_ Thumbwheel : 45|5@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DriverDoorClosed : 48|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 339 Lights: 8 Vector__XXX
+ SG_ IgnitionOn : 2|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ Headlights : 8|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 513 Clock: 8 Vector__XXX
+ SG_ ClockMinutes : 31|8@0+ (1,0) [0|0] "min" Vector__XXX
+ SG_ ClockHours : 39|8@0+ (1,0) [0|0] "h" Vector__XXX
+
+BO_ 581 Brake: 8 Vector__XXX
+ SG_ BrakePressed : 2|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 725 Sleep: 8 Vector__XXX
+ SG_ LockedOrSleep : 4|2@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 743 ClockSeconds: 8 Vector__XXX
+ SG_ TimeSeconds : 23|8@0+ (1,0) [0|0] "s" Vector__XXX
+ SG_ TimeMinutes : 31|8@0+ (1,0) [0|0] "min" Vector__XXX
+ SG_ TimeHours : 39|8@0+ (1,0) [0|0] "h" Vector__XXX
+
+BO_ 784 VehicleSpeed: 8 Vector__XXX
+ SG_ VehicleSpeed : 31|16@0+ (0.01,0) [0|0] "km/h" Vector__XXX
+
+BO_ 789 Odometer: 8 Vector__XXX
+ SG_ LongAccel : 25|10@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ Odometer : 47|24@0+ (1,0) [0|0] "km" Vector__XXX
+
+BO_ 960 TripComputer: 8 Vector__XXX
+ SG_ Range : 1|10@0+ (1,0) [0|0] "km" Vector__XXX
+ SG_ AvgFuel : 31|8@0+ (0.1,0) [0|0] "L/100km" Vector__XXX
+ SG_ DistanceToService : 37|14@0+ (1,0) [0|0] "km" Vector__XXX
+ SG_ DistanceCounter : 63|8@0+ (1,0) [0|0] "counts" Vector__XXX
+
+BO_ 1112 Coolant: 8 Vector__XXX
+ SG_ CoolantTemp : 7|8@0+ (1,-40) [0|0] "degC" Vector__XXX
+
+BO_ 1174 Tank: 8 Vector__XXX
+ SG_ TankSenderB : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TankSenderA : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1184 TankRaw: 8 Vector__XXX
+ SG_ TankSenderBRaw : 33|10@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1253 Trip: 8 Vector__XXX
+ SG_ AvgSpeed : 15|8@0+ (1,0) [0|0] "km/h" Vector__XXX
+ SG_ Trip1 : 37|14@0+ (0.1,0) [0|0] "km" Vector__XXX
+ SG_ Trip2 : 53|14@0+ (0.1,0) [0|0] "km" Vector__XXX
+
+CM_ "Volvo V60 D3 2012 (P3), slow bus, 125 kbit/s on OBD pins 3/11. Found by passive logging; see README.md for the evidence. Status of each signal is the first word of its comment: confirmed, candidate or not calibrated.";
+CM_ SG_ 35 IndicatorFlashLeft "confirmed: toggles 0.3 s on / 0.3 s off";
+CM_ SG_ 35 IndicatorFlashRight "confirmed: toggles 0.3 s on / 0.3 s off";
+CM_ SG_ 253 EngineSpeed "confirmed: idles at 750, 0 with the engine off";
+CM_ SG_ 272 Thumbwheel "confirmed: trip computer thumbwheel click counter, wraps after 31";
+CM_ SG_ 272 DriverDoorClosed "candidate: 1 = closed; from a fuel stop";
+CM_ SG_ 339 IgnitionOn "candidate: from timing alone";
+CM_ SG_ 339 Headlights "confirmed: set and cleared with the switch";
+CM_ SG_ 513 ClockMinutes "confirmed: matched the dashboard clock";
+CM_ SG_ 513 ClockHours "confirmed: matched the dashboard clock";
+CM_ SG_ 581 BrakePressed "candidate: set in 16 braking events; not checked against the pedal";
+CM_ SG_ 725 LockedOrSleep "candidate: cleared 4 s before the bus went quiet; from timing alone";
+CM_ SG_ 743 TimeSeconds "confirmed: about 11 s ahead of a laptop clock";
+CM_ SG_ 743 TimeMinutes "confirmed: ";
+CM_ SG_ 743 TimeHours "confirmed: ";
+CM_ SG_ 784 VehicleSpeed "confirmed: true speed; 0.99-1.00 km between odometer steps";
+CM_ SG_ 789 LongAccel "candidate: centre near 511, scale not worked out";
+CM_ SG_ 789 Odometer "confirmed: matched the dashboard; same value in 0x455 and 0x4C0";
+CM_ SG_ 960 Range "confirmed: matched 230 and 830 km";
+CM_ SG_ 960 AvgFuel "candidate: matched the trip computer once";
+CM_ SG_ 960 DistanceToService "candidate: counts down 1 per km";
+CM_ SG_ 960 DistanceCounter "confirmed: rolling counter, about 1 m per count (986-994 per km)";
+CM_ SG_ 1112 CoolantTemp "candidate: in step with the fast bus";
+CM_ SG_ 1174 TankSenderB "confirmed: 0-170; level = (A + B) / 340";
+CM_ SG_ 1174 TankSenderA "confirmed: 0-170; swings with acceleration; level = (A + B) / 340";
+CM_ SG_ 1184 TankSenderBRaw "candidate: falls as the tank fills; likely raw x 5 / 1023 V";
+CM_ SG_ 1253 AvgSpeed "candidate: matched the trip computer once";
+CM_ SG_ 1253 Trip1 "confirmed: T1; top 2 bits of bytes 4-5 are flags";
+CM_ SG_ 1253 Trip2 "confirmed: T2; top 2 bits of bytes 6-7 are flags";

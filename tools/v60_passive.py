@@ -1,86 +1,79 @@
 #!/usr/bin/env python3
-"""Passive CAN logger and decoder for a Volvo P3 (V60 2012) on the mongoose-socketcan bridge.
+"""Passive CAN logger and decoder for a Volvo V60 D3 (2012, P3) on the mongoose-socketcan bridge.
 
 Never transmits: it opens a receive-only raw CAN socket, and refuses to start while any
 mongoose-socketcan bridge is running with --transmit. Run the bridge listen-only first:
-  sudo modprobe -a vcan can-isotp
+  sudo modprobe vcan
   sudo ip link add dev mongoose0 type vcan && sudo ip link set mongoose0 up
   ./build/mongoose-socketcan --stats 10 mongoose0
 
-Live:    tools/v60_passive.py                    # log every frame, show rpm/speed/tank/fuel
+Live:    tools/v60_passive.py                    # log every frame, show the main values
          tools/v60_passive.py --log drive.log    # choose the log name
 Replay:  tools/v60_passive.py --replay drive.log --csv drive.csv
 IDs:     tools/v60_passive.py --replay drive.log --ids   # per-ID counts and rates
 
 Slow bus:  bridge with --pins 3,11 --bitrate 125000 (pin-switching build), then tools/v60_passive.py --bus slow
 
-Logs are in candump -l format, so can-utils (canplayer, log2asc) and SavvyCAN can read them.
+Signals are read from dbc/v60_2012_fast.dbc or dbc/v60_2012_slow.dbc (--dbc for another file). A signal
+whose DBC comment starts with "candidate" is shown with a "?". Values worked out here, not in the DBC:
+  TankLevel        (TankSenderA + TankSenderB) / 340, averaged over --tank-window seconds
+  Distance         km, from VehicleSpeed (fast bus) or DistanceCounter (slow bus), since the start
+  FuelCounts       fuel counter (0x391) counts since the start, unwrapped; fast bus only
+  FuelCountsPerKm  FuelCounts / Distance; FuelCountsPerKmNow uses the last few seconds
+  FuelRate, FuelUsed, FuelPer100km, FuelPer100kmNow   once --ml-per-count is given
 
-Engine speed, vehicle speed and wheel speeds come from commaai/opendbc volvo_v60_2015_pt.dbc (MIT).
-The other signals were found on a 2012 V60 D3; see README.md for the evidence behind each one.
+Logs are in candump -l format, so can-utils (canplayer, log2asc) and SavvyCAN can read them.
 """
-import argparse, collections, csv, os, socket, struct, sys, time
+import argparse, collections, csv, os, re, socket, struct, sys, time
 
 CAN_EFF_FLAG, CAN_RTR_FLAG, CAN_ERR_FLAG = 0x80000000, 0x40000000, 0x20000000
 CAN_EFF_MASK, CAN_SFF_MASK = 0x1FFFFFFF, 0x7FF
 FRAME = struct.Struct("=IB3x8s")
 
-# name: (CAN id, start bit, length, big_endian, scale, offset). Same notation as a DBC "SG_" line.
-SIGNALS = {
-    "rpm":           (0x12A, 52, 13, True, 1.0,  0.0),       # EngineData.EngineRpm
-    "speed_kmh":     (0x148, 55, 16, True, 0.01, 0.0),       # VehicleSpeed1.VehicleSpeed
-    "wheel_lf_kmh":  (0x235, 55, 16, True, 0.01, -327.68),   # wheelspeed0.WhlSpdLF
-    "wheel_rf_kmh":  (0x235, 39, 16, True, 0.01, -327.68),   # wheelspeed0.WhlSpdRF
-    "wheel_lr_kmh":  (0x220, 55, 16, True, 0.01, -327.68),   # wheelspeed1.WhlSpdLR
-    "wheel_rr_kmh":  (0x220, 39, 16, True, 0.01, -327.68),   # wheelspeed1.WhlSpdRR
-    "tank_a":        (0x496, 47, 8,  True, 1.0,  0.0),       # byte 5: tank sender A, 0-170 (swings when accelerating)
-    "tank_b":        (0x496, 63, 8,  True, 1.0,  0.0),       # byte 7: tank sender B, 0-170
+HERE = os.path.dirname(os.path.abspath(__file__))
+DBC_FILES = {
+    "fast": os.path.join(HERE, "..", "dbc", "v60_2012_fast.dbc"),   # 500 kbit/s, pins 6/14
+    "slow": os.path.join(HERE, "..", "dbc", "v60_2012_slow.dbc"),   # 125 kbit/s, pins 3/11
 }
-# Fuel: 0x391 byte 2 is an 8-bit rolling counter whose rate follows engine load (found in drive1.log, not
-# from any DBC). Units unknown until calibrated: pass --ml-per-count once a calibration drive gives it.
-FUEL_ID, FUEL_BYTE = 0x391, 2
-
-class Fuel:
-    def __init__(self, ml_per_count=None):
-        self.last = None; self.total = 0; self.ml = ml_per_count
-        self.hist = collections.deque()          # (time, total) for a rate over the last few seconds
-    def update(self, ts, data, state):
-        b = data[FUEL_BYTE]
-        if self.last is not None:
-            self.total += (b - self.last) % 256
-        self.last = b
-        self.hist.append((ts, self.total))
-        while self.hist and ts - self.hist[0][0] > 3.0:
-            self.hist.popleft()
-        state["fuel_counts"] = self.total
-        if len(self.hist) > 1 and self.hist[-1][0] > self.hist[0][0]:
-            rate = (self.hist[-1][1] - self.hist[0][1]) / (self.hist[-1][0] - self.hist[0][0])
-            state["fuel_counts_per_s"] = rate
-            if self.ml:
-                state["fuel_lph"] = rate * self.ml * 3.6
-                state["fuel_used_l"] = self.total * self.ml / 1000
-
-# Medium-speed body bus on pins 3/11 at 125 kbit/s (needs the pin-switching driver build, --bus ms).
-# Found in this car's own recordings, not from any DBC.
-SIGNALS_MS = {
-    "odometer_km":   (0x315, 47, 24, True, 1.0, 0.0),        # bytes 5-7; confirmed against the dashboard
-    "range_km":      (0x3C0, 1, 10, True, 1.0, 0.0),         # low 2 bits of byte 0 + byte 1, 10 km steps; confirmed (230, 830)
-    "trip1_km":      (0x4E5, 37, 14, True, 0.1, 0.0),        # T1: low 14 bits of bytes 4-5 (top 2 bits are flags); confirmed
-    "trip2_km":      (0x4E5, 53, 14, True, 0.1, 0.0),        # T2: low 14 bits of bytes 6-7; confirmed
-    "clock_h":       (0x201, 39, 8,  True, 1.0, 0.0),        # byte 4; confirmed
-    "clock_min":     (0x201, 31, 8,  True, 1.0, 0.0),        # byte 3; confirmed
-    "tank_a":        (0x496, 31, 8,  True, 1.0, 0.0),        # byte 3: tank sender A, 0-170 (swings when accelerating)
-    "tank_b":        (0x496, 15, 8,  True, 1.0, 0.0),        # byte 1: tank sender B, 0-170
+SHOW = {  # what the live line shows, in order
+    "fast": ["EngineSpeed", "VehicleSpeed", "Gear", "TankLevel", "Distance", "FuelCountsPerKm", "FuelPer100km"],
+    "slow": ["VehicleSpeed", "EngineSpeed", "Odometer", "Range", "Trip1", "Trip2", "ClockHours", "TankLevel", "Distance"],
 }
-BUSES = {"fast": SIGNALS, "slow": SIGNALS_MS}
-BY_ID = collections.defaultdict(list)
+DERIVED = ["TankLevel", "Distance", "FuelCounts", "FuelCountsPerS", "FuelCountsPerKm", "FuelCountsPerKmNow",
+           "FuelRate", "FuelUsed", "FuelPer100km", "FuelPer100kmNow"]
+UNITS = {"TankLevel": "%", "Distance": "km", "FuelCountsPerKm": "/km", "FuelPer100km": "L/100km", "FuelRate": "L/h"}
+DECIMALS = {"TankLevel": 0, "Distance": 2, "FuelCountsPerKm": 0, "FuelPer100km": 1}
 
-def use_bus(bus):
-    global SIGNALS_ACTIVE
-    SIGNALS_ACTIVE = BUSES[bus]
-    BY_ID.clear()
-    for name, (cid, *rest) in SIGNALS_ACTIVE.items():
-        BY_ID[cid].append((name, *rest))
+# --- DBC reading (the subset the files here use: standard IDs, plain signals, comments, value tables) ---
+Signal = collections.namedtuple("Signal", "name start length big_endian signed scale offset unit candidate choices")
+BO_RE = re.compile(r"^BO_\s+(\d+)\s+\w+\s*:")
+SG_RE = re.compile(r'^\s+SG_\s+(\w+)\s*(?:[Mm]\d*\s*)?:\s*(\d+)\|(\d+)@([01])([+-])\s*\(([^,]+),([^)]+)\)\s*\[[^\]]*\]\s*"([^"]*)"')
+CM_RE = re.compile(r'^CM_\s+SG_\s+(\d+)\s+(\w+)\s+"([^"]*)"')
+VAL_RE = re.compile(r"^VAL_\s+(\d+)\s+(\w+)\s+(.*);")
+
+def load_dbc(path):
+    raw, notes, choices, cur = collections.defaultdict(list), {}, {}, None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if m := BO_RE.match(line):
+                cur = int(m[1]) & CAN_EFF_MASK
+            elif (m := SG_RE.match(line)) and cur is not None:
+                raw[cur].append((m[1], int(m[2]), int(m[3]), m[4] == "0", m[5] == "-", float(m[6]), float(m[7]), m[8]))
+            elif m := CM_RE.match(line):
+                notes[(int(m[1]) & CAN_EFF_MASK, m[2])] = m[3]
+            elif m := VAL_RE.match(line):
+                choices[(int(m[1]) & CAN_EFF_MASK, m[2])] = {int(k): v for k, v in re.findall(r'(-?\d+)\s+"([^"]*)"', m[3])}
+    db, seen = {}, {}
+    for cid, sigs in raw.items():
+        db[cid] = []
+        for s in sigs:
+            if s[0] in seen:
+                sys.exit(f"{path}: signal name {s[0]} is in both 0x{seen[s[0]]:03X} and 0x{cid:03X}; names must be unique")
+            seen[s[0]] = cid
+            db[cid].append(Signal(*s, notes.get((cid, s[0]), "").startswith("candidate"), choices.get((cid, s[0]))))
+    if not db:
+        sys.exit(f"{path}: no signals found")
+    return db
 
 def extract(data, start, length, big_endian):
     """Raw unsigned value of a DBC signal (Motorola '@0' or Intel '@1' bit numbering)."""
@@ -97,15 +90,78 @@ def extract(data, start, length, big_endian):
         return None
     return (int.from_bytes(data, "little") >> start) & ((1 << length) - 1)
 
-def decode(can_id, data, state, ts=None, fuel=None):
-    if fuel is not None and SIGNALS_ACTIVE is SIGNALS and can_id == FUEL_ID and len(data) > FUEL_BYTE:
-        fuel.update(ts, data, state)
-    for name, start, length, be, scale, offset in BY_ID.get(can_id, ()):
-        raw = extract(data, start, length, be)
-        if raw is not None:
-            state[name] = raw * scale + offset
-    if "tank_a" in state and "tank_b" in state:
-        state["tank_pct"] = (state["tank_a"] + state["tank_b"]) / 340 * 100
+class Derived:
+    """Values worked out from several frames: averaged tank level, distance and fuel per km."""
+    def __init__(self, ml_per_count=None, tank_window=30.0, distance_counter=False):
+        self.ml, self.tank_window, self.use_counter = ml_per_count, tank_window, distance_counter
+        self.tank = collections.deque()                       # (time, A + B)
+        self.fuel_last, self.fuel = None, 0
+        self.fuel_hist = collections.deque()                  # (time, counts) over the last few seconds
+        self.km, self.speed_ts, self.dc_last = 0.0, None, None
+
+    def update(self, names, ts, state):
+        if "TankSenderA" in names or "TankSenderB" in names:
+            if "TankSenderA" in state and "TankSenderB" in state:
+                self.tank.append((ts, state["TankSenderA"] + state["TankSenderB"]))
+                while ts - self.tank[0][0] > self.tank_window:
+                    self.tank.popleft()
+                state["TankLevel"] = sum(v for _, v in self.tank) / len(self.tank) / 340 * 100
+        if "VehicleSpeed" in names and not self.use_counter:
+            if self.speed_ts is not None and 0 < ts - self.speed_ts < 1.0:   # skip gaps in the log
+                self.km += state["VehicleSpeed"] * (ts - self.speed_ts) / 3600
+            self.speed_ts = ts
+            state["Distance"] = self.km
+        if "DistanceCounter" in names and self.use_counter:    # slow bus: about 1 m per count
+            c = int(state["DistanceCounter"])
+            if self.dc_last is not None:
+                self.km += ((c - self.dc_last) % 256) / 990
+            self.dc_last = c
+            state["Distance"] = self.km
+        if "FuelCounter" in names:
+            c = int(state["FuelCounter"])
+            if self.fuel_last is not None:
+                self.fuel += (c - self.fuel_last) % 256
+            self.fuel_last = c
+            self.fuel_hist.append((ts, self.fuel))
+            while ts - self.fuel_hist[0][0] > 3.0:
+                self.fuel_hist.popleft()
+            state["FuelCounts"] = self.fuel
+            (t0, f0), (t1, f1) = self.fuel_hist[0], self.fuel_hist[-1]
+            rate = (f1 - f0) / (t1 - t0) if t1 > t0 else None
+            speed = state.get("VehicleSpeed")
+            if rate is not None:
+                state["FuelCountsPerS"] = rate
+            if self.km > 0.5:
+                state["FuelCountsPerKm"] = self.fuel / self.km
+            if rate is not None and speed and speed > 5:
+                state["FuelCountsPerKmNow"] = rate / (speed / 3600)
+            else:
+                state.pop("FuelCountsPerKmNow", None)
+                state.pop("FuelPer100kmNow", None)
+            if self.ml:
+                state["FuelUsed"] = self.fuel * self.ml / 1000
+                if rate is not None:
+                    state["FuelRate"] = rate * self.ml * 3.6
+                if "FuelCountsPerKm" in state:
+                    state["FuelPer100km"] = state["FuelCountsPerKm"] * self.ml / 10
+                if "FuelCountsPerKmNow" in state:
+                    state["FuelPer100kmNow"] = state["FuelCountsPerKmNow"] * self.ml / 10
+
+def has_counter(db):
+    return any(s.name == "DistanceCounter" for v in db.values() for s in v)
+
+def decode(db, can_id, data, state, ts, derived):
+    names = []
+    for s in db.get(can_id, ()):
+        raw = extract(data, s.start, s.length, s.big_endian)
+        if raw is None:
+            continue
+        if s.signed and raw >> (s.length - 1) & 1:
+            raw -= 1 << s.length
+        state[s.name] = raw * s.scale + s.offset
+        names.append(s.name)
+    if names:
+        derived.update(names, ts, state)
 
 def fmt_id(can_id, ext):
     return f"{can_id:08X}" if ext else f"{can_id:03X}"
@@ -128,27 +184,41 @@ def id_table(counts, first, last):
         n, data = counts[key]
         print(f"{fmt_id(*key):>8}  {n:8d}  {n / span:7.1f}  {data.hex(' ')}")
 
-def show(state, rate, nids, bus="hs"):
-    if bus == "slow":
-        parts = []
-        if "odometer_km" in state: parts.append(f"odo={state['odometer_km']:.0f}km")
-        if "range_km" in state: parts.append(f"range={state['range_km']:.0f}km")
-        for k in ("trip1_km", "trip2_km"):
-            if k in state: parts.append(f"{k[:5]}={state[k]:.1f}km")
-        if "tank_pct" in state: parts.append(f"tank={state['tank_pct']:.0f}%")
-        if "clock_h" in state and "clock_min" in state: parts.append(f"clock={state['clock_h']:02.0f}:{state['clock_min']:02.0f}")
-        sys.stdout.write("\r" + "  ".join(parts or ["(no decoded frames yet)"]) + f"  bus={rate:5.0f} fr/s  ids={nids}   ")
-        sys.stdout.flush()
-        return
-    vals = "  ".join(f"{k}={state[k]:.1f}" if k in state else f"{k}=-" for k in ("rpm", "speed_kmh", "tank_pct"))
-    if "fuel_lph" in state:
-        vals += f"  fuel={state['fuel_lph']:.2f}L/h used={state['fuel_used_l']:.3f}L"
-    elif "fuel_counts_per_s" in state:
-        vals += f"  fuel={state['fuel_counts_per_s']:.2f}/s total={state['fuel_counts']}"
-    wheels = [state.get(k) for k in ("wheel_lf_kmh", "wheel_rf_kmh", "wheel_lr_kmh", "wheel_rr_kmh")]
-    w = " ".join("-" if x is None else f"{x:.1f}" for x in wheels)
-    sys.stdout.write(f"\r{vals}  wheels={w}  bus={rate:5.0f} fr/s  ids={nids}   ")
+def fmt_value(name, state, sigs):
+    s = sigs.get(name)
+    if name == "ClockHours" and "ClockMinutes" in state:
+        return f"clock={state[name]:02.0f}:{state['ClockMinutes']:02.0f}"
+    v = state[name]
+    if s and s.choices and int(v) in s.choices:
+        text = s.choices[int(v)]
+    else:
+        places = DECIMALS.get(name, 1 if s and s.scale < 1 else 0)
+        text = f"{v:.{places}f}"
+    unit = UNITS.get(name, s.unit if s else "")
+    return f"{name}={text}{unit if unit not in ('', 'counts') else ''}{'?' if s and s.candidate else ''}"
+
+def show(state, rate, nids, bus, sigs):
+    parts = [fmt_value(n, state, sigs) for n in SHOW[bus] if n in state]
+    if "FuelCountsPerS" in state and "FuelRate" not in state:
+        parts.append(f"fuel={state['FuelCountsPerS']:.1f}/s total={state['FuelCounts']}")
+    elif "FuelRate" in state:
+        parts.append(f"fuel={state['FuelRate']:.2f}L/h used={state['FuelUsed']:.2f}L")
+    sys.stdout.write("\r" + "  ".join(parts or ["(no decoded frames yet)"]) + f"  bus={rate:4.0f}fr/s ids={nids}   ")
     sys.stdout.flush()
+
+def summary(state, ml, derived):
+    km, n = state.get("Distance"), state.get("FuelCounts")
+    if km is not None:
+        print(f"distance: {km:.2f} km (from {'the distance counter' if derived.use_counter else 'vehicle speed'})")
+    if n is not None:
+        line = f"fuel counter: {n} counts"
+        if km and km > 0.5:
+            line += f", {n / km:.1f} counts/km"
+        if ml:
+            line += f" = {n * ml / 1000:.3f} L" + (f", {n / km * ml / 10:.2f} L/100 km" if km and km > 0.5 else "")
+        else:
+            line += " (uncalibrated: litres / counts at a fill-up gives --ml-per-count)"
+        print(line)
 
 def transmitting_bridges():
     """Command lines of running mongoose-socketcan bridges started with --transmit."""
@@ -165,7 +235,7 @@ def transmitting_bridges():
             found.append(f"pid {pid}: " + b" ".join(args).decode(errors="replace"))
     return found
 
-def live(a):
+def live(a, db):
     bad = transmitting_bridges()
     if bad:
         sys.exit("refusing to run: a bridge is running with --transmit, so frames written to the interface would "
@@ -176,10 +246,11 @@ def live(a):
     except OSError as e:
         sys.exit(f"cannot open {a.interface}: {e}  (is the interface up and the bridge running?)")
     s.settimeout(0.5)
+    sigs = {x.name: x for v in db.values() for x in v}
     log_name = a.log or time.strftime("v60-%Y%m%d-%H%M%S.log")
     log = open(log_name, "a")
     print(f"listening on {a.interface} (receive only), logging to {log_name}; Ctrl-C to stop")
-    state, counts, fuel = {}, {}, Fuel(a.ml_per_count)
+    state, counts, derived = {}, {}, Derived(a.ml_per_count, a.tank_window, has_counter(db))
     window, last_show, first, last = 0, time.monotonic(), time.time(), time.time()
     try:
         while True:
@@ -198,25 +269,25 @@ def live(a):
                     key = (cid, ext)
                     counts[key] = (counts.get(key, (0, b""))[0] + 1, data)
                     if not ext and not a.no_decode:
-                        decode(cid, data, state, now, fuel)
+                        decode(db, cid, data, state, now, derived)
                     window += 1
                     last = now
             t = time.monotonic()
             if t - last_show >= 0.5:
-                show(state, window / (t - last_show), len(counts), a.bus)
+                show(state, window / (t - last_show), len(counts), a.bus, sigs)
                 window, last_show = 0, t
     except KeyboardInterrupt:
         pass
     finally:
         log.close()
     print(f"\n{sum(n for n, _ in counts.values())} frames, {len(counts)} ids, saved to {log_name}")
+    summary(state, a.ml_per_count, derived)
     if counts:
         id_table(counts, first, last)
 
-def replay(a):
-    state, counts, rows, fuel = {}, {}, [], Fuel(a.ml_per_count)
-    first = last = None
-    next_row = None
+def replay(a, db):
+    state, counts, rows, derived = {}, {}, [], Derived(a.ml_per_count, a.tank_window, has_counter(db))
+    first = last = next_row = None
     with open(a.replay) as f:
         for line in f:
             p = parse_log_line(line)
@@ -227,17 +298,17 @@ def replay(a):
             last = ts
             counts[(cid, ext)] = (counts.get((cid, ext), (0, b""))[0] + 1, data)
             if not ext and not a.no_decode:
-                decode(cid, data, state, ts, fuel)
+                decode(db, cid, data, state, ts, derived)
             if next_row is None:
                 next_row = ts
             if ts >= next_row and state:
-                rows.append({"time": round(ts - first, 3), **{k: round(v, 2) for k, v in state.items()}})
+                rows.append({"time": round(ts - first, 3), **{k: round(v, 3) for k, v in state.items()}})
                 next_row = ts + a.step
     if first is None:
         sys.exit("no frames in that log")
     if a.ids:
         id_table(counts, first, last)
-    fields = ["time"] + list(SIGNALS_ACTIVE) + ["tank_pct"] + (["fuel_counts", "fuel_counts_per_s", "fuel_lph", "fuel_used_l"] if a.bus == "fast" else [])
+    fields = ["time"] + [s.name for v in db.values() for s in v] + [d for d in DERIVED if any(d in r for r in rows)]
     if a.csv:
         with open(a.csv, "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=fields)
@@ -245,26 +316,29 @@ def replay(a):
             w.writerows(rows)
         print(f"{len(rows)} rows ({a.step} s apart) written to {a.csv}")
     elif not a.ids:
+        shown = ["time"] + [n for n in SHOW[a.bus] + ["FuelCounts", "FuelCountsPerKmNow"] if n in fields]
         for r in rows:
-            print("  ".join(f"{k}={r.get(k, '-')}" for k in fields))
-    if a.bus == "fast": print(f"fuel counter: {fuel.total} counts" + (f" = {fuel.total * a.ml_per_count / 1000:.3f} L" if a.ml_per_count else " (uncalibrated)"))
+            print("  ".join(f"{k}={r.get(k, '-')}" for k in shown))
+    summary(state, a.ml_per_count, derived)
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--interface", default="mongoose0")
     ap.add_argument("--log", help="log file for live mode (default v60-<date>-<time>.log)")
     ap.add_argument("--replay", metavar="LOG", help="decode a saved log instead of listening")
-    ap.add_argument("--csv", help="with --replay: write decoded values to this CSV")
+    ap.add_argument("--csv", help="with --replay: write all decoded values to this CSV")
     ap.add_argument("--step", type=float, default=0.1, help="with --replay: seconds between rows (default 0.1)")
+    ap.add_argument("--bus", choices=DBC_FILES, default="fast",
+                    help="fast = 500k pins 6/14 (default), slow = 125k pins 3/11; picks the DBC file")
+    ap.add_argument("--dbc", help="decode with this DBC file instead of the one for --bus")
     ap.add_argument("--ml-per-count", type=float, help="fuel calibration: millilitres per 0x391 count")
-    ap.add_argument("--bus", choices=BUSES, default="fast",
-                    help="which signals to decode: fast = 500k pins 6/14 (default), slow = 125k pins 3/11")
-    ap.add_argument("--no-decode", action="store_true",
-                    help="log only; do not decode any signals")
+    ap.add_argument("--tank-window", type=float, default=30.0,
+                    help="seconds to average the tank senders over (default 30); sender A swings when accelerating")
+    ap.add_argument("--no-decode", action="store_true", help="log only; do not decode any signals")
     ap.add_argument("--ids", action="store_true", help="with --replay: print per-ID counts, rates and last data")
     a = ap.parse_args()
-    use_bus(a.bus)
-    replay(a) if a.replay else live(a)
+    db = load_dbc(a.dbc or DBC_FILES[a.bus])
+    replay(a, db) if a.replay else live(a, db)
 
 if __name__ == "__main__":
     main()
