@@ -253,7 +253,12 @@ def live(a, db):
     s.settimeout(0.5)
     sigs = {x.name: x for v in db.values() for x in v}
     log_name = a.log or time.strftime("v60-%Y%m%d-%H%M%S.log")
-    log = open(log_name, "a")
+    try:
+        log = open(log_name, "x")  # never append to or overwrite an earlier recording
+    except FileExistsError:
+        sys.exit(f"refusing to run: {log_name} already exists. Choose a new name with --log.")
+    except OSError as e:
+        sys.exit(f"cannot create {log_name}: {e}")
     print(f"listening on {a.interface} (receive only), logging to {log_name}; Ctrl-C to stop")
     state, counts, derived = {}, {}, Derived(a.ml_per_count, a.tank_window, has_counter(db))
     window, last_show, first, last = 0, time.monotonic(), time.time(), time.time()
@@ -329,7 +334,7 @@ def replay(a, db):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("interface", nargs="?", default="mongoose0")
-    ap.add_argument("--log", help="log file for live mode (default v60-<date>-<time>.log)")
+    ap.add_argument("--log", help="log file for live mode, which must not exist yet (default v60-<date>-<time>.log)")
     ap.add_argument("--replay", metavar="LOG", help="decode a saved log instead of listening")
     ap.add_argument("--csv", help="with --replay: write all decoded values to this CSV")
     ap.add_argument("--step", type=float, default=0.1, help="with --replay: seconds between rows (default 0.1)")
