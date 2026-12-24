@@ -98,7 +98,7 @@ CM_ SG_ 298 EngineSpeed "confirmed: matched the tachometer; from opendbc";
 CM_ SG_ 298 BrakePressed "confirmed: set while the car slows down";
 CM_ SG_ 298 CruiseEngaged "confirmed: on at set, off at cancel and on braking";
 CM_ SG_ 298 CruiseArmed "confirmed: on from the on-button press to the end of the drive; cruise never engaged while off";
-CM_ SG_ 328 WheelSpin "candidate: on about 2 s at a time while accelerating with the front wheels 4-27% faster than the rears";
+CM_ SG_ 328 WheelSpin "candidate: on about 2 s at a time while accelerating with the front wheels 4-27% faster than the rears; the driver saw the wheel spin light a few times in these drives, times not matched";
 CM_ SG_ 328 VehicleSpeed "confirmed: true speed; the dashboard shows 3.3-4.6 km/h more between 60 and 140";
 CM_ SG_ 336 YawRate "candidate: centre 2048 at standstill; scale from rear wheel speeds, assuming a 1.585 m track";
 CM_ SG_ 336 LatAccel "candidate: centre near 512; scale approximate";
@@ -110,7 +110,7 @@ CM_ SG_ 565 WheelSpeedRF "confirmed: within 1% of vehicle speed; which wheel is 
 CM_ SG_ 565 WheelSpeedLF "confirmed: within 1% of vehicle speed; which wheel is which from opendbc";
 CM_ SG_ 665 LongAccel "confirmed: centre 511; matches the change in vehicle speed (0.99 correlation)";
 CM_ SG_ 802 StartStopOn "confirmed: 0 after the start/stop button switched it off";
-CM_ SG_ 802 AutoStopFlag "candidate: meaning unclear; possibly auto stop available";
+CM_ SG_ 802 AutoStopFlag "candidate: meaning unclear; possibly auto stop available; also changes while driving, seen at 64-125 km/h";
 CM_ SG_ 913 FuelCounter "not calibrated: rolling counter; rate follows engine load";
 CM_ SG_ 978 Odometer "confirmed: same value in 0x3EE and 0x415 bytes 5-7";
 CM_ SG_ 979 AccPedalZeroBased "candidate: follows AccPedal; 0 at rest";

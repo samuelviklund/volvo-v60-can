@@ -39,9 +39,9 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Cruise set/+ and − buttons | `0x127` | bit 63 = set/+, bit 48 = − | confirmed | each press after a set changed the set speed by 1 |
 | Brake pressure | `0x20A` | 10 bits, start bit 17, unit unknown | confirmed | rises with harder braking: deceleration is about 0.021 m/s² per step (0.87–0.93 correlation); reached 271; same value in `0x148`, 10 bits, start bit 33 |
 | Odometer (copy) | `0x3D2` bytes 3–5; `0x3EE`, `0x415` bytes 5–7 | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
-| Tank level | `0x496` | byte 5 = sender A, byte 7 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 27–28% with the tank at 25%, 95% at 98%; sender A swings with acceleration while driving, so read it at standstill or average it; the senders run opposite to the voltages the central module reports for them (`0x4117`, `0x4118`), about 245 − raw ÷ 3, from one poll |
+| Tank level | `0x496` | byte 5 = sender A, byte 7 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 27–28% with the tank at 25%, 95% at 98%; sender A swings with acceleration while driving, so read it at standstill or average it; the senders run opposite to the voltages the central module reports for them (`0x4117`, `0x4118`), about 245 − raw ÷ 3, from one poll; even at standstill the level fell from about 78.5% to 76.4% over 9 minutes of idling, with sender B going from 115 to 90 while A went from 153 to 170 |
 | Fuel used | `0x391` | byte 2, 8-bit rolling counter | not calibrated | rate follows engine load (0.94 correlation) |
-| Engine load | `0x475` | byte 0, unit unknown | candidate | follows the fuel counter's rate more closely than any other field (0.96–0.98 correlation) and follows fuel per engine revolution (0.93–0.94 correlation over two 69 km drives), as torque would; 0 to 131 seen; reads 0 at idle, so it is not load in the usual sense, more like torque above idle; byte 1 follows engine speed |
+| Engine load | `0x475` | byte 0, unit unknown | candidate | follows the fuel counter's rate more closely than any other field (0.96–0.98 correlation) and follows fuel per engine revolution (0.93–0.94 correlation over two 69 km drives), as torque would; 0 to 132 seen, apart from 255 for a moment at startup; reads 0 at idle, so it is not load in the usual sense, more like torque above idle; byte 1 follows engine speed |
 | Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; on straight motorway stretches the fronts read 0.6% above the rears in both drives, and vehicle speed follows the fronts; read positive in reverse too; which wheel is which is from the opendbc map, not checked |
 | Brake pressed | `0x12A` | bit 38 | confirmed | set while the car slows down; `0x160` byte 7 bit 1 follows it |
 | Accelerator pedal | `0x020` | 10 bits, start bit 17, scale unknown | confirmed | rests at 83–85, reached 462, at rest while braking, rises with acceleration; `0x115`, 12 bits, start bit 19, follows it |
@@ -51,7 +51,7 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | High beam | `0x496` | bit 23 | confirmed | on twice in one drive, matching the two times it was used |
 | Coolant temperature | `0x3D3` | byte 4 − 60 °C | candidate | read 82 while the engine module reported 82.3 °C in one poll; with this offset it starts at 29–38 °C and holds 84–88 °C on the motorway; 0.75 × raw − 24 fits that one point too, but −60 also fits the gearbox oil temperature below |
 | Gearbox oil temperature | `0x471` | byte 6 − 60 °C | candidate | read 75 while the gearbox module reported 75 °C in one poll; climbs slowly through a drive (28 → 83 °C in 42 minutes) and was 32 °C after 3.5 hours parked |
-| Accelerator, zero-based | `0x3D3` | byte 0, scale unknown | candidate | follows `0x020`; 0 at rest, reached 118 |
+| Accelerator, zero-based | `0x3D3` | byte 0, scale unknown | candidate | follows `0x020`; 0 at rest, reached 177 |
 | Yaw rate | `0x150` | 12 bits, start bit 3, about 0.040°/s per step, centre 2048 | candidate | scale fitted against the rear wheel speed difference over two 69 km drives, assuming a 1.585 m rear track (0.90 correlation); reads 2048 at standstill |
 | Sideways acceleration | `0x150` | 10 bits, start bit 17, about 0.04 m/s² per step, centre near 512 | candidate | follows speed × turning rate; scale approximate |
 | Forward acceleration | `0x299` | 10 bits, start bit 25, 0.037 m/s² per step, centre 511 | confirmed | matches the change in vehicle speed over two 69 km drives (0.99 correlation; fits of 0.0369 and 0.0372) |
@@ -59,9 +59,9 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Cruise on button | `0x127` | bit 58 | confirmed | one press at the start of each of two drives, each switching the armed bit on; the 2015 map has it at bit 59 |
 | Cruise armed | `0x12A` | bit 37 | confirmed | switched on at the on-button press in both drives and stayed on to the end; cruise was never engaged while it was off |
 | Cruise engaged | `0x12A` | bit 21 (same in `0x167` bit 53) | confirmed | on at each set, off at the cancel press, and off again 0.1 s after the brake was pressed |
-| Wheel spin | `0x148` | bit 15 | candidate | on 16 times across two drives, about 2 s each, always while accelerating; the front wheels were 4–27% faster than the rears at the peak, against 0.6% normally; either traction control working or spin detected |
+| Wheel spin | `0x148` | bit 15 | candidate | on 16 times across two drives, about 2 s each, always while accelerating; the front wheels were 4–27% faster than the rears at the peak, against 0.6% normally; either traction control working or spin detected; the driver saw the wheel spin light come on a few times during these drives, times not matched |
 | Start/stop function | `0x322` | byte 1, bit 0: 1 = on, 0 = switched off | confirmed | went to 0 when the start/stop button was pressed, about 6 s after an auto stop ended |
-| Auto stop, meaning unclear | `0x322` | byte 0, bit 2 | candidate | went from 1 to 0 just before an auto stop and back to 1 just after the restart, but was also 0 for a whole earlier drive with the engine running; possibly "auto stop available" |
+| Auto stop, meaning unclear | `0x322` | byte 0, bit 2 | candidate | went from 1 to 0 just before an auto stop and back to 1 just after the restart, but was also 0 for a whole earlier drive with the engine running; in a later drive it cleared at 125 km/h and then changed 10 more times at 64–92 km/h, so it does not only mark an auto stop; possibly "auto stop available" |
 
 The speeds on the bus are true speeds. The speedometer and the cruise control display, which agree with each other,
 show more: 3.3 km/h more at 60, 3.7 at 70, 80 and 90, 3.9 at 100, 4.0 at 110, 4.1 at 120, 4.4 at 130 and 4.6 at 140.
@@ -494,9 +494,11 @@ back as a D5204T3 engine, TF-80SC gearbox and 68 L tank.
 
 - **Fuel counter calibration:** log every drive between two fill-ups to the click; litres ÷ total counts gives
   millilitres per count. The tank level in `0x496` gives a rough check in between. So far: 390–396 counts per km over
-  two 69 km motorway drives and about 1.3 counts per second at idle; the tank level fell 16 points over those 139 km,
+  two 69 km motorway drives and about 1.3 counts per second at idle with a cold engine (coolant 29–41 °C),
+  0.75 warm in P and about 1.1 warm in gear; the tank level fell 16 points over those 139 km,
   which would be roughly 0.2 ml per count if the senders span the full 68 L.
-- **Tank level:** check the scale against the litres added at a fill-up, and whether the two senders count equally.
+- **Tank level:** check the scale against the litres added at a fill-up, and whether the two senders count equally. Allow at least
+  2 points of error: the level drifted that much while idling at standstill.
 - **Unexplained at a fill:** `0x330` byte 0 (80 → 112) and `0x455` byte 3 (0 → 1) on the slow bus changed at the
   restart after refuelling.
 - **Temperature offsets:** coolant (`0x3D3` byte 4) and gearbox oil (`0x471` byte 6) each rest on one poll with a warm
