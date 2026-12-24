@@ -16,6 +16,7 @@ BO_ 32 AccPedal: 8 Vector__XXX
 
 BO_ 99 Gear: 8 Vector__XXX
  SG_ Gear : 43|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ GearSelector : 54|2@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 295 CruiseButtons: 8 Vector__XXX
  SG_ CruiseSetPlus : 63|1@0+ (1,0) [0|0] "" Vector__XXX
@@ -37,6 +38,10 @@ BO_ 336 Motion: 8 Vector__XXX
 
 BO_ 359 CruiseSet: 8 Vector__XXX
  SG_ CruiseSetSpeed : 0|8@0+ (1,0) [0|0] "km/h" Vector__XXX
+ SG_ EngineOilTemp : 7|7@0+ (1,0) [0|0] "degC" Vector__XXX
+
+BO_ 511 GearboxTemp: 8 Vector__XXX
+ SG_ GearboxOilTemp : 23|8@0+ (1,-40) [0|0] "degC" Vector__XXX
 
 BO_ 522 Brake: 8 Vector__XXX
  SG_ BrakePressure : 17|10@0+ (1,0) [0|0] "" Vector__XXX
@@ -82,7 +87,10 @@ CM_ SG_ 16 SteeringAngle "confirmed: magnitude; direction in SteeringDirection; 
 CM_ SG_ 16 SteeringDirection "confirmed: 0 = left, 1 = right";
 CM_ SG_ 16 SteeringRate "confirmed: unsigned, scale unknown; follows the rate of change of the angle";
 CM_ SG_ 32 AccPedal "confirmed: scale unknown; rests at 83-85, reached 336";
-CM_ SG_ 99 Gear "confirmed: 8-13 = gears 1-6, 14 = reverse; 8 also at standstill";
+CM_ SG_ 99 Gear "confirmed: gear engaged; 8-13 = gears 1-6, 14 = reverse; 8 also in P, N and at standstill";
+CM_ SG_ 99 GearSelector "confirmed: selector lever; same codes as the TCM gear display 0x6310 in a poll, and both P-R-N-D shifts in a drive";
+CM_ SG_ 359 EngineOilTemp "candidate: 86-87 while the ECM reported 87.0-87.7 in one poll";
+CM_ SG_ 511 GearboxOilTemp "candidate: 74-75 while the TCM reported 75 in one poll";
 CM_ SG_ 295 CruiseSetPlus "confirmed: set/+ button";
 CM_ SG_ 295 CruiseMinus "confirmed: - button";
 CM_ SG_ 295 CruiseOn "candidate: one press seen; opendbc has bit 59";
@@ -105,7 +113,7 @@ CM_ SG_ 802 AutoStopFlag "candidate: meaning unclear; possibly auto stop availab
 CM_ SG_ 913 FuelCounter "not calibrated: rolling counter; rate follows engine load";
 CM_ SG_ 978 Odometer "confirmed: same value in 0x3EE and 0x415 bytes 5-7";
 CM_ SG_ 979 AccPedalZeroBased "candidate: follows AccPedal; 0 at rest";
-CM_ SG_ 979 CoolantTemp "candidate: warmed 52 to 87, 82-83 at idle";
+CM_ SG_ 979 CoolantTemp "candidate: scale doubtful; read 102 while the ECM reported 82.3 in a poll (raw 142); 0.75 x raw - 24 fits that one point";
 CM_ SG_ 1039 Indicators "confirmed: on while an indicator is on, not each flash";
 CM_ SG_ 1141 EngineLoad "candidate: unit unknown; follows the fuel counter rate";
 CM_ SG_ 1174 HighBeam "confirmed: matched both uses in one drive";
@@ -114,4 +122,5 @@ CM_ SG_ 1174 TankSenderB "confirmed: 0-170; level = (A + B) / 340";
 
 VAL_ 16 SteeringDirection 0 "left" 1 "right" ;
 VAL_ 99 Gear 8 "1" 9 "2" 10 "3" 11 "4" 12 "5" 13 "6" 14 "R" ;
+VAL_ 99 GearSelector 0 "P" 1 "R" 2 "N" 3 "D" ;
 VAL_ 1039 Indicators 0 "off" 1 "left" 3 "right" ;

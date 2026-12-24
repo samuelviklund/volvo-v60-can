@@ -33,7 +33,7 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 |---|---|---|---|---|
 | Engine speed | `0x12A` | 13 bits, start bit 52, 1 rpm | confirmed | matched the tachometer |
 | Vehicle speed | `0x148` | bytes 6–7 × 0.01 km/h | confirmed | matches the odometer distance; the dashboard shows about 4 km/h more (see below); same value in `0x1D1` and `0x299` bytes 6–7 |
-| Steering wheel angle | `0x010` | 14 bits, start bit 53, × 0.0445°; direction in bit 6 (0 = left, 1 = right) | confirmed | matches the turning rate worked out from the rear wheel speeds; scale from the opendbc map |
+| Steering wheel angle | `0x010` | 14 bits, start bit 53, × 0.0445°; direction in bit 6 (0 = left, 1 = right) | confirmed | matches the turning rate worked out from the rear wheel speeds; scale from the opendbc map; read 15.8° while the brake module reported 16.7° in one poll, so the scale may be about 6% low |
 | Steering rate | `0x010` | 15 bits, start bit 22, unsigned, scale unknown | confirmed | follows the rate of change of the steering angle (0.99 correlation), whichever way the wheel turns |
 | Cruise set speed | `0x167` | 8 bits, start bit 0, km/h, true speed | confirmed | 56 with 60 on the dashboard, 96 with 100 |
 | Cruise set/+ and − buttons | `0x127` | bit 63 = set/+, bit 48 = − | confirmed | each press after a set changed the set speed by 1 |
@@ -45,10 +45,13 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; read positive in reverse too; which wheel is which is from the opendbc map, not checked |
 | Brake pressed | `0x12A` | bit 38 | confirmed | set while the car slows down; `0x160` byte 7 bit 1 follows it |
 | Accelerator pedal | `0x020` | 10 bits, start bit 17, scale unknown | confirmed | rests at 83–85, reached 336, at rest while braking, rises with acceleration; `0x115`, 12 bits, start bit 19, follows it |
-| Gear | `0x063` | byte 5, low 4 bits: 8–13 = gears 1–6, 14 = reverse | confirmed | each forward gear has its own engine speed / vehicle speed ratio, from about 116 (1st, torque converter slipping) to 17.7 rpm per km/h (6th); in reverse the yaw sensor runs opposite to the turning rate from the rear wheel speeds; 8 is also shown at standstill; park and neutral not checked; `0x160` bit 12 is set in reverse in both drives, `0x148` bit 38 in one |
+| Gear | `0x063` | byte 5, low 4 bits: 8–13 = gears 1–6, 14 = reverse | confirmed | each forward gear has its own engine speed / vehicle speed ratio, from about 116 (1st, torque converter slipping) to 17.7 rpm per km/h (6th); in reverse the yaw sensor runs opposite to the turning rate from the rear wheel speeds; 8 is also shown at standstill and in P and N (see the selector lever below); `0x160` bit 12 is set in reverse in both drives, `0x148` bit 38 in one |
+| Gear selector | `0x063` | 2 bits, start bit 54 (byte 6, bits 5–6): 0 = P, 1 = R, 2 = N, 3 = D | confirmed | gave the same codes as the gearbox module's gear display (`0x6310`) through a P → R → N → D poll, and followed both P → R → N → D shifts in a drive |
 | Indicators | `0x40F` | 2 bits, start bit 33: 0 = off, 1 = left, 3 = right | confirmed | all nine uses matched the direction of the turn; on for 5–17 s at a time while driving; shows that an indicator is on, not each flash |
 | High beam | `0x496` | bit 23 | confirmed | on twice in one drive, matching the two times it was used |
-| Coolant temperature | `0x3D3` | byte 4 − 40 °C | candidate | warmed from 52 to 87 °C, then 82–83 °C at idle |
+| Coolant temperature | `0x3D3` | byte 4, scale doubtful | candidate | warmed from 52 to 87 °C as byte 4 − 40 and peaked at 110, but read 102 while the engine module reported 82.3 °C in a poll (raw 142); 0.75 × raw − 24 fits that one point |
+| Engine oil temperature | `0x167` | 7 bits, start bit 7 (byte 0, bits 1–7), °C | candidate | 86–87 while the engine module reported 87.0–87.7 °C in one poll |
+| Gearbox oil temperature | `0x1FF` | byte 2 − 40 °C | candidate | 74–75 while the gearbox module reported 75 °C in one poll |
 | Accelerator, zero-based | `0x3D3` | byte 0, scale unknown | candidate | follows `0x020`; 0 at rest, reached 118 |
 | Yaw rate | `0x150` | 12 bits, start bit 3, about 0.038°/s per step, centre near 2048 | candidate | follows the turning rate from the rear wheel speeds; scale approximate |
 | Sideways acceleration | `0x150` | 10 bits, start bit 17, about 0.04 m/s² per step, centre near 512 | candidate | follows speed × turning rate; scale approximate |
@@ -118,7 +121,8 @@ has the same layout.
 ## Diagnostic identifiers
 
 These are values the modules give when asked, with known scaling. They can serve as a reference for the broadcast
-signals above. None has been read on this car yet, and reading them means sending requests to the car.
+signals above. Reading them means sending requests to the car. The ones in `tools/poll.py` were read on this car on
+24 December 2026: every request was answered.
 
 The modules answer "read data by identifier" (service `0x22`) on the bus they sit on. Values are big-endian and
 unsigned unless marked signed. Some identifiers may not answer on every software version.
@@ -475,7 +479,8 @@ copies) are left out. When a finding changes, update both the table here and the
 
 To read the diagnostic identifiers while recording, start the bridge with `--transmit` and run
 `tools/poll.py mongoose0` beside `candump` (add `--bus slow` when the bridge is on the slow bus). This sends requests to the car; `tools/poll.py --dry-run` prints them
-without sending. The script has not been run against the car yet.
+without sending. It has been run against this car: all requests were answered, and the car configuration read
+back as a D5204T3 engine, TF-80SC gearbox and 68 L tank.
 
 ## Open work
 

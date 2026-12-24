@@ -37,7 +37,7 @@ DBC_FILES = {
     "slow": os.path.join(HERE, "..", "dbc", "v60_2012_slow.dbc"),   # 125 kbit/s, pins 3/11
 }
 SHOW = {  # what the live line shows, in order
-    "fast": ["EngineSpeed", "VehicleSpeed", "Gear", "TankLevel", "Distance", "FuelCountsPerKm", "FuelPer100km"],
+    "fast": ["EngineSpeed", "VehicleSpeed", "GearSelector", "Gear", "TankLevel", "Distance", "FuelCountsPerKm", "FuelPer100km"],
     "slow": ["VehicleSpeed", "EngineSpeed", "Odometer", "Range", "Trip1", "Trip2", "ClockHours", "TankLevel", "Distance"],
 }
 DERIVED = ["TankLevel", "Distance", "FuelCounts", "FuelCountsPerS", "FuelCountsPerKm", "FuelCountsPerKmNow",
