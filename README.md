@@ -55,8 +55,11 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Yaw rate | `0x150` | 12 bits, start bit 3, about 0.040°/s per step, centre 2048 | candidate | scale fitted against the rear wheel speed difference over two 69 km drives, assuming a 1.585 m rear track (0.90 correlation); reads 2048 at standstill |
 | Sideways acceleration | `0x150` | 10 bits, start bit 17, about 0.04 m/s² per step, centre near 512 | candidate | follows speed × turning rate; scale approximate |
 | Forward acceleration | `0x299` | 10 bits, start bit 25, 0.037 m/s² per step, centre 511 | confirmed | matches the change in vehicle speed over two 69 km drives (0.99 correlation; fits of 0.0369 and 0.0372) |
-| Cruise on, cruise cancel | `0x127` | bit 58 = on, bit 60 = cancel | candidate | one press of each seen; the 2015 map has these at bits 59 and 61 |
+| Cruise cancel button | `0x127` | bit 60 | confirmed | 7 presses in each of two drives, every one took cruise from engaged to off; the 2015 map has it at bit 61 |
+| Cruise on button | `0x127` | bit 58 | confirmed | one press at the start of each of two drives, each switching the armed bit on; the 2015 map has it at bit 59 |
+| Cruise armed | `0x12A` | bit 37 | confirmed | switched on at the on-button press in both drives and stayed on to the end; cruise was never engaged while it was off |
 | Cruise engaged | `0x12A` | bit 21 (same in `0x167` bit 53) | confirmed | on at each set, off at the cancel press, and off again 0.1 s after the brake was pressed |
+| Wheel spin | `0x148` | bit 15 | candidate | on 16 times across two drives, about 2 s each, always while accelerating; the front wheels were 4–27% faster than the rears at the peak, against 0.6% normally; either traction control working or spin detected |
 | Start/stop function | `0x322` | byte 1, bit 0: 1 = on, 0 = switched off | confirmed | went to 0 when the start/stop button was pressed, about 6 s after an auto stop ended |
 | Auto stop, meaning unclear | `0x322` | byte 0, bit 2 | candidate | went from 1 to 0 just before an auto stop and back to 1 just after the restart, but was also 0 for a whole earlier drive with the engine running; possibly "auto stop available" |
 

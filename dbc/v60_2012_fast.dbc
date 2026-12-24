@@ -28,9 +28,11 @@ BO_ 298 EngineData: 8 Vector__XXX
  SG_ EngineSpeed : 52|13@0+ (1,0) [0|0] "rpm" Vector__XXX
  SG_ BrakePressed : 38|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ CruiseEngaged : 21|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CruiseArmed : 37|1@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 328 VehicleSpeed: 8 Vector__XXX
  SG_ VehicleSpeed : 55|16@0+ (0.01,0) [0|0] "km/h" Vector__XXX
+ SG_ WheelSpin : 15|1@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 336 Motion: 8 Vector__XXX
  SG_ YawRate : 3|12@0+ (0.040,-81.92) [0|0] "deg/s" Vector__XXX
@@ -90,11 +92,13 @@ CM_ SG_ 99 Gear "confirmed: gear engaged; 8-13 = gears 1-6, 14 = reverse; 8 also
 CM_ SG_ 99 GearSelector "confirmed: selector lever; same codes as the TCM gear display 0x6310 in a poll, and both P-R-N-D shifts in a drive";
 CM_ SG_ 295 CruiseSetPlus "confirmed: set/+ button";
 CM_ SG_ 295 CruiseMinus "confirmed: - button";
-CM_ SG_ 295 CruiseOn "candidate: one press seen; opendbc has bit 59";
-CM_ SG_ 295 CruiseCancel "candidate: one press seen; opendbc has bit 61";
+CM_ SG_ 295 CruiseOn "confirmed: one press at the start of each of two drives, each arming cruise; opendbc has bit 59";
+CM_ SG_ 295 CruiseCancel "confirmed: 14 presses in two drives, each took cruise from engaged to off; opendbc has bit 61";
 CM_ SG_ 298 EngineSpeed "confirmed: matched the tachometer; from opendbc";
 CM_ SG_ 298 BrakePressed "confirmed: set while the car slows down";
 CM_ SG_ 298 CruiseEngaged "confirmed: on at set, off at cancel and on braking";
+CM_ SG_ 298 CruiseArmed "confirmed: on from the on-button press to the end of the drive; cruise never engaged while off";
+CM_ SG_ 328 WheelSpin "candidate: on about 2 s at a time while accelerating with the front wheels 4-27% faster than the rears";
 CM_ SG_ 328 VehicleSpeed "confirmed: true speed; the dashboard shows 3.3-4.6 km/h more between 60 and 140";
 CM_ SG_ 336 YawRate "candidate: centre 2048 at standstill; scale from rear wheel speeds, assuming a 1.585 m track";
 CM_ SG_ 336 LatAccel "candidate: centre near 512; scale approximate";
