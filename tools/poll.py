@@ -16,7 +16,8 @@ The CSV this writes uses the same clock as candump, so the two can be lined up a
 
     tools/poll.py --dry-run            # print what would be sent, send nothing
     tools/poll.py mongoose0            # poll the fast-bus modules until Ctrl-C
-    tools/poll.py --bus slow mongoose0 # poll the slow-bus module instead
+    tools/poll.py --bus slow mongoose0 # poll the slow-bus modules instead
+    tools/poll.py --only accelerator_pedal,wiper_outputs mongoose0   # poll only these, more often
     tools/poll.py --config mongoose0   # read the car configuration once, print it and exit (fast bus)
 """
 import argparse
@@ -33,6 +34,7 @@ MODULES = {
     "ECM": (0x7E0, 0x7E8, "fast"),
     "TCM": (0x7E1, 0x7E9, "fast"),
     "DIM": (0x720, 0x728, "slow"),
+    "CCM": (0x733, 0x73B, "slow"),
 }
 
 # (module, identifier, name, bytes, signed, scale function, unit)
@@ -49,9 +51,13 @@ IDENTIFIERS = [
     # The scale and unit of the next two are uncertain; compare the raw value too.
     ("BCM", 0x2B0B, "yaw_rate", 2, True, lambda x: x * 0.2, "?"),
     ("BCM", 0x2B0C, "lateral_acceleration", 2, True, lambda x: x * 0.004, "?"),
+    ("BCM", 0x2B0D, "brake_line_pressure", 2, True, lambda x: x / 3, "bar"),
     ("ECM", 0xD954, "coolant_temperature", 2, False, lambda x: (x - 2731.4) / 10, "degC"),
     ("ECM", 0xD9DC, "engine_oil_temperature", 2, False, lambda x: (x - 2731.4) / 10, "degC"),
     ("ECM", 0xD952, "engine_torque", 2, False, lambda x: x / 10, "Nm"),
+    ("ECM", 0xD9BE, "injection_mass", 2, False, lambda x: x / 100, "mg/stroke"),
+    ("ECM", 0xD929, "accelerator_pedal", 2, False, lambda x: x / 81.92, "%"),
+    ("ECM", 0xD99C, "fuel_temperature", 2, False, lambda x: (x - 2731.4) / 10, "degC"),
     ("TCM", 0x1E3F, "gearbox_oil_temperature", 2, True, lambda x: x, "degC"),
     # 0 = P, 1 = R, 2 = N, 3 = D, higher values are the manual gears
     ("TCM", 0x6310, "gear_display", 1, False, lambda x: x, "code"),
@@ -65,9 +71,12 @@ IDENTIFIERS = [
     ("CEM", 0xC150, "doors_and_locks", 0, False, None, "hex"),
     # Slow bus.
     ("DIM", 0xEE11, "fuel_level", 2, False, lambda x: x * 0.2, "L"),
+    ("DIM", 0x61D1, "tank_sender_pump_side", 2, False, lambda x: x * 0.1, "L"),
+    ("DIM", 0x61D0, "tank_sender_ejector_side", 2, False, lambda x: x * 0.1, "L"),
     ("DIM", 0xEE1D, "consumed_fuel", 2, False, lambda x: x, "?"),
     # First two bytes are the distance; months and engine hours follow in the raw value.
     ("DIM", 0x630E, "distance_since_service", 2, False, lambda x: x, "km"),
+    ("CCM", 0xDD05, "outside_temperature", 1, False, lambda x: x - 40, "degC"),
 ]
 
 CONFIG_MODULE = "CEM"
@@ -232,6 +241,7 @@ def main():
     parser.add_argument("interface", nargs="?", default="mongoose0")
     parser.add_argument("--bus", choices=["fast", "slow"], default="fast", help="which bus the bridge is on (default fast)")
     parser.add_argument("--config", action="store_true", help="read the car configuration once, print it and exit")
+    parser.add_argument("--only", metavar="NAMES", help="poll only these values, comma-separated names from IDENTIFIERS")
     parser.add_argument("--dry-run", action="store_true", help="print the requests and send nothing")
     parser.add_argument("--gap", type=float, default=0.1, help="seconds between requests (default 0.1, minimum 0.05)")
     parser.add_argument("--timeout", type=float, default=0.5, help="seconds to wait for each reply")
@@ -241,6 +251,13 @@ def main():
         parser.error("--config needs the fast bus")
     gap = max(args.gap, 0.05)
     identifiers = [entry for entry in IDENTIFIERS if MODULES[entry[0]][2] == args.bus]
+    if args.only:
+        wanted = {name.strip() for name in args.only.split(",")}
+        unknown = wanted - {entry[2] for entry in identifiers}
+        if unknown:
+            parser.error(f"not on the {args.bus} bus: {', '.join(sorted(unknown))}; "
+                         f"choose from {', '.join(entry[2] for entry in identifiers)}")
+        identifiers = [entry for entry in identifiers if entry[2] in wanted]
 
     if args.dry_run:
         if args.config:
