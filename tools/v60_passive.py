@@ -328,7 +328,7 @@ def replay(a, db):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--interface", default="mongoose0")
+    ap.add_argument("interface", nargs="?", default="mongoose0")
     ap.add_argument("--log", help="log file for live mode (default v60-<date>-<time>.log)")
     ap.add_argument("--replay", metavar="LOG", help="decode a saved log instead of listening")
     ap.add_argument("--csv", help="with --replay: write all decoded values to this CSV")
