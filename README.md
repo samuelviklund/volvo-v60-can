@@ -129,7 +129,8 @@ has the same layout.
 
 These are values the modules give when asked, with known scaling. They can serve as a reference for the broadcast
 signals above. Reading them means sending requests to the car. The ones in `tools/poll.py` were read on this car on
-24 December 2026: every request was answered.
+24 December 2026: every request was answered. The battery charge, temperature and current requests were added afterwards
+and have not been tried yet.
 
 The modules answer "read data by identifier" (service `0x22`) on the bus they sit on. Values are big-endian and
 unsigned unless marked signed. Some identifiers may not answer on every software version.
@@ -487,7 +488,8 @@ copies) are left out. When a finding changes, update both the table here and the
 
 To read the diagnostic identifiers while recording, start the bridge with `--transmit` and run
 `tools/poll.py mongoose0` beside `candump` (add `--bus slow` when the bridge is on the slow bus). This sends requests to the car; `tools/poll.py --dry-run` prints them
-without sending. It has been run against this car: all requests were answered, and the car configuration read
+without sending. It has been run against this car: all requests were answered, except the three battery ones added
+later, which have not been tried yet, and the car configuration read
 back as a D5204T3 engine, TF-80SC gearbox and 68 L tank.
 
 ## Open work
