@@ -39,7 +39,7 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Cruise set/+ and − buttons | `0x127` | bit 63 = set/+, bit 48 = − | confirmed | each press after a set changed the set speed by 1 |
 | Brake pressure | `0x20A` | 10 bits, start bit 17, unit unknown | confirmed | rises with harder braking; same value in `0x148`, 10 bits, start bit 33 |
 | Odometer (copy) | `0x3D2` bytes 3–5; `0x3EE`, `0x415` bytes 5–7 | 3 bytes, km | confirmed | stepped by 1 km in all three at once |
-| Tank level | `0x496` | byte 5 = sender A, byte 7 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 27–28% with the tank at 25%, 95% at 98%; sender A swings with acceleration while driving, so read it at standstill or average it |
+| Tank level | `0x496` | byte 5 = sender A, byte 7 = sender B, each 0–170; level = (A + B) ÷ 340 | confirmed | 27–28% with the tank at 25%, 95% at 98%; sender A swings with acceleration while driving, so read it at standstill or average it; the senders run opposite to the voltages the central module reports for them (`0x4117`, `0x4118`), about 245 − raw ÷ 3, from one poll |
 | Fuel used | `0x391` | byte 2, 8-bit rolling counter | not calibrated | rate follows engine load (0.94 correlation) |
 | Engine load | `0x475` | byte 0, unit unknown | candidate | follows the fuel counter's rate more closely than any other field (0.96–0.98 correlation); 0 to 118 seen; byte 1 follows engine speed |
 | Wheel speeds | `0x220` (right rear, left rear), `0x235` (right front, left front) | 16 bits, start bits 39 and 55, × 0.01, offset −327.68 km/h | confirmed | all four within about 1% of vehicle speed; read positive in reverse too; which wheel is which is from the opendbc map, not checked |
@@ -49,9 +49,8 @@ Bit positions use DBC notation (Motorola / big-endian, start bit = most signific
 | Gear selector | `0x063` | 2 bits, start bit 54 (byte 6, bits 5–6): 0 = P, 1 = R, 2 = N, 3 = D | confirmed | gave the same codes as the gearbox module's gear display (`0x6310`) through a P → R → N → D poll, and followed both P → R → N → D shifts in a drive |
 | Indicators | `0x40F` | 2 bits, start bit 33: 0 = off, 1 = left, 3 = right | confirmed | all nine uses matched the direction of the turn; on for 5–17 s at a time while driving; shows that an indicator is on, not each flash |
 | High beam | `0x496` | bit 23 | confirmed | on twice in one drive, matching the two times it was used |
-| Coolant temperature | `0x3D3` | byte 4, scale doubtful | candidate | warmed from 52 to 87 °C as byte 4 − 40 and peaked at 110, but read 102 while the engine module reported 82.3 °C in a poll (raw 142); 0.75 × raw − 24 fits that one point |
-| Engine oil temperature | `0x167` | 7 bits, start bit 7 (byte 0, bits 1–7), °C | candidate | 86–87 while the engine module reported 87.0–87.7 °C in one poll |
-| Gearbox oil temperature | `0x1FF` | byte 2 − 40 °C | candidate | 74–75 while the gearbox module reported 75 °C in one poll |
+| Coolant temperature | `0x3D3` | byte 4 − 60 °C | candidate | read 82 while the engine module reported 82.3 °C in one poll; with this offset it starts at 29–38 °C and holds 84–88 °C on the motorway; 0.75 × raw − 24 fits that one point too, but −60 also fits the gearbox oil temperature below |
+| Gearbox oil temperature | `0x471` | byte 6 − 60 °C | candidate | read 75 while the gearbox module reported 75 °C in one poll; climbs slowly through a drive (28 → 83 °C in 42 minutes) and was 32 °C after 3.5 hours parked |
 | Accelerator, zero-based | `0x3D3` | byte 0, scale unknown | candidate | follows `0x020`; 0 at rest, reached 118 |
 | Yaw rate | `0x150` | 12 bits, start bit 3, about 0.038°/s per step, centre near 2048 | candidate | follows the turning rate from the rear wheel speeds; scale approximate |
 | Sideways acceleration | `0x150` | 10 bits, start bit 17, about 0.04 m/s² per step, centre near 512 | candidate | follows speed × turning rate; scale approximate |
@@ -112,6 +111,10 @@ has the same layout.
   identical; the others differ only in counters, status bits or a single step.
 - `0x2C0` byte 1 as tank level: changed from 71 to 162 between two drives with no refuel in between. Bytes 0–5 hold a
   pattern that stays fixed within a recording and changes between sessions.
+- `0x167` byte 0 (upper 7 bits) as engine oil temperature: matched the engine module's 87 °C in one poll, but it only
+  takes the values 84–87: 86–87 at idle and 84–85 while driving, with a cool engine too.
+- `0x1FF` byte 2 − 40 as gearbox oil temperature: matched the gearbox module's 75 °C in one poll, but it only steps
+  between 82–83 (idling before a drive), 74–75 (driving and after) and −29 (engine off).
 
 ## Not found on the slow bus
 
@@ -179,21 +182,22 @@ data by periodic identifier"), on IDs of their own: `0x6A0`–`0x6A2` for the EC
 
 #### Car configuration
 
-The reply to `0xF106` starts with a byte count and a checksum, followed by 203 numbered parameters of one byte each.
+The reply to `0xF106` is 254 bytes. Byte 0 is the number of bytes after the checksum (252), byte 1 is the checksum
+(the sum of the bytes after it, modulo 256), and the rest hold one parameter per byte, 203 of them numbered.
 Counting from 0, parameter *n* is byte *n* + 1. The most useful ones:
 
-| Byte | Parameter | Codes |
-|---|---|---|
-| 6 | Engine | `0x1A` = D5204T3; others in `tools/poll.py` |
-| 10 | Gearbox | `0x01` = M66 FWD, `0x02` = M66 AWD, `0x03` = TF-80SC, `0x04` = TF-80SC AWD, `0x08` = MPS6, `0x10` = MMT6 |
-| 12 | Fuel tank volume | `0x01` = 70 L, `0x02` = 80 L, `0x03` = 68 L, `0x04` = 75 L, `0x05` = 72 L; others in `tools/poll.py` |
-| 23 | Additional heater | `0x01` = no, `0x02` = yes, `0x03` and `0x04` = fuel-fired parking heater |
-| 24 | Cruise control | `0x01` = no, `0x02` = plain, `0x03` and up = adaptive |
-| 52 | Tyre circumference | one code per size in mm, listed in `tools/poll.py` |
-| 53 | Service interval | distance, months and engine hours, such as `0x08` = 30,000 km / 12 months / 1100 h |
-| 55 | Heated front seats | `0x01` = no, `0x02` = yes |
-| 60 | Parking assistance | `0x01` = no, `0x02` = rear, `0x03` = front and rear |
-| 193 | City Safety | `0x01` = no, `0x02` and `0x03` = fitted |
+| Byte | Parameter | Codes | This car |
+|---|---|---|---|
+| 6 | Engine | `0x1A` = D5204T3; others in `tools/poll.py` | `0x1A`, D5204T3 |
+| 10 | Gearbox | `0x01` = M66 FWD, `0x02` = M66 AWD, `0x03` = TF-80SC, `0x04` = TF-80SC AWD, `0x08` = MPS6, `0x10` = MMT6 | `0x03`, TF-80SC |
+| 12 | Fuel tank volume | `0x01` = 70 L, `0x02` = 80 L, `0x03` = 68 L, `0x04` = 75 L, `0x05` = 72 L; others in `tools/poll.py` | `0x03`, 68 L |
+| 23 | Additional heater | `0x01` = no, `0x02` = yes, `0x03` and `0x04` = fuel-fired parking heater | `0x03`, fuel-fired parking heater |
+| 24 | Cruise control | `0x01` = no, `0x02` = plain, `0x03` and up = adaptive | `0x02`, plain |
+| 52 | Tyre circumference | one code per size in mm, listed in `tools/poll.py` | `0x03`, 1990 mm |
+| 53 | Service interval | distance, months and engine hours, such as `0x08` = 30,000 km / 12 months / 1100 h | `0x01`, user defined |
+| 55 | Heated front seats | `0x01` = no, `0x02` = yes | `0x02`, yes |
+| 60 | Parking assistance | `0x01` = no, `0x02` = rear, `0x03` = front and rear | `0x02`, rear |
+| 193 | City Safety | `0x01` = no, `0x02` and `0x03` = fitted | `0x03`, fitted |
 
 `tools/poll.py --config` reads this once and prints these parameters.
 
@@ -485,18 +489,20 @@ back as a D5204T3 engine, TF-80SC gearbox and 68 L tank.
 ## Open work
 
 - **Fuel counter calibration:** log every drive between two fill-ups to the click; litres ÷ total counts gives
-  millilitres per count. The tank level in `0x496` gives a rough check in between.
+  millilitres per count. The tank level in `0x496` gives a rough check in between. So far: 390–396 counts per km over
+  two 69 km motorway drives and about 1.3 counts per second at idle; the tank level fell 16 points over those 139 km,
+  which would be roughly 0.2 ml per count if the senders span the full 68 L.
 - **Tank level:** check the scale against the litres added at a fill-up, and whether the two senders count equally.
 - **Unexplained at a fill:** `0x330` byte 0 (80 → 112) and `0x455` byte 3 (0 → 1) on the slow bus changed at the
   restart after refuelling.
-- **Unidentified, fast bus:** `0x471` byte 6 rose steadily over an hour (65 → 114; 25 → 74 °C with a −40 offset, so
-  possibly oil or gearbox temperature); `0x3EE` byte 4 also rose steadily (119 → 157).
+- **Temperature offsets:** coolant (`0x3D3` byte 4) and gearbox oil (`0x471` byte 6) each rest on one poll with a warm
+  engine; poll during a warm-up to confirm the −60 offsets.
+- **Unidentified, fast bus:** `0x3EE` byte 4 rose steadily over an hour (119 → 157).
 - **Unidentified, slow bus:** `0x060` byte 5 and `0x48A` byte 5 fell together over 40 minutes (202 → 143, 167 → 120);
   `0x24B` byte 3 is 0 at idle and up to 180 while driving.
-- **Gear:** find the values for park and neutral.
 - **Diagnostic identifiers:** poll them while recording to settle the yaw and acceleration scales, the tank level in
-  litres, the fuel counter, the park and neutral gear values, the engine load unit and the door, ignition and
-  headlight candidates, and to find outside temperature, the wiper signal and what `0x471` byte 6 is.
+  litres, the fuel counter, the engine load unit and the door, ignition and headlight candidates, and to find outside
+  temperature and the wiper signal.
 - **Accelerator:** find the raw value at full pedal, with the ignition on and the engine off.
 - **Doors, locking, ignition:** the slow-bus candidates come from one fuel stop with no notes. Record the slow bus
   while opening each door, locking, unlocking and switching the ignition on, noting the time of each.
@@ -505,7 +511,8 @@ back as a D5204T3 engine, TF-80SC gearbox and 68 L tank.
   fast-bus recordings.
 - **Speedometer offset:** compare the dashboard with the bus at steady low speeds.
 - **Distance to service:** compare with the value in VIDA.
-- **Outside temperature:** not found; record across a change of several degrees.
+- **Outside temperature:** not found; the brake module reported 1 °C (`0xDD05`) in a poll and no fast-bus byte stayed
+  at the matching raw value (41). Poll it while recording the slow bus, or record across a change of several degrees.
 - **Trip averages:** confirm by resetting the trip computer averages.
 
 ## Credits
