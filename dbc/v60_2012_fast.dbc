@@ -33,7 +33,7 @@ BO_ 328 VehicleSpeed: 8 Vector__XXX
  SG_ VehicleSpeed : 55|16@0+ (0.01,0) [0|0] "km/h" Vector__XXX
 
 BO_ 336 Motion: 8 Vector__XXX
- SG_ YawRate : 3|12@0+ (0.038,-77.824) [0|0] "deg/s" Vector__XXX
+ SG_ YawRate : 3|12@0+ (0.040,-81.92) [0|0] "deg/s" Vector__XXX
  SG_ LatAccel : 17|10@0+ (0.04,-20.48) [0|0] "m/s2" Vector__XXX
 
 BO_ 359 CruiseSet: 8 Vector__XXX
@@ -51,7 +51,7 @@ BO_ 565 WheelSpeedFront: 8 Vector__XXX
  SG_ WheelSpeedLF : 55|16@0+ (0.01,-327.68) [0|0] "km/h" Vector__XXX
 
 BO_ 665 LongAccel: 8 Vector__XXX
- SG_ LongAccel : 25|10@0+ (0.038,-19.418) [0|0] "m/s2" Vector__XXX
+ SG_ LongAccel : 25|10@0+ (0.037,-18.907) [0|0] "m/s2" Vector__XXX
 
 BO_ 802 StartStop: 8 Vector__XXX
  SG_ StartStopOn : 8|1@0+ (1,0) [0|0] "" Vector__XXX
@@ -85,7 +85,7 @@ CM_ "Volvo V60 D3 2012 (P3), fast bus, 500 kbit/s on OBD pins 6/14. Found by pas
 CM_ SG_ 16 SteeringAngle "confirmed: magnitude; direction in SteeringDirection; scale from opendbc";
 CM_ SG_ 16 SteeringDirection "confirmed: 0 = left, 1 = right";
 CM_ SG_ 16 SteeringRate "confirmed: unsigned, scale unknown; follows the rate of change of the angle";
-CM_ SG_ 32 AccPedal "confirmed: scale unknown; rests at 83-85, reached 336";
+CM_ SG_ 32 AccPedal "confirmed: scale unknown; rests at 83-85, reached 462";
 CM_ SG_ 99 Gear "confirmed: gear engaged; 8-13 = gears 1-6, 14 = reverse; 8 also in P, N and at standstill";
 CM_ SG_ 99 GearSelector "confirmed: selector lever; same codes as the TCM gear display 0x6310 in a poll, and both P-R-N-D shifts in a drive";
 CM_ SG_ 295 CruiseSetPlus "confirmed: set/+ button";
@@ -96,7 +96,7 @@ CM_ SG_ 298 EngineSpeed "confirmed: matched the tachometer; from opendbc";
 CM_ SG_ 298 BrakePressed "confirmed: set while the car slows down";
 CM_ SG_ 298 CruiseEngaged "confirmed: on at set, off at cancel and on braking";
 CM_ SG_ 328 VehicleSpeed "confirmed: true speed; the dashboard shows 3.3-4.6 km/h more between 60 and 140";
-CM_ SG_ 336 YawRate "candidate: centre near 2048; scale approximate";
+CM_ SG_ 336 YawRate "candidate: centre 2048 at standstill; scale from rear wheel speeds, assuming a 1.585 m track";
 CM_ SG_ 336 LatAccel "candidate: centre near 512; scale approximate";
 CM_ SG_ 359 CruiseSetSpeed "confirmed: true speed, whole km/h: 56 with 60 on the dashboard, 135 with 140";
 CM_ SG_ 522 BrakePressure "confirmed: unit unknown; rises with harder braking";
@@ -104,7 +104,7 @@ CM_ SG_ 544 WheelSpeedRR "confirmed: within 1% of vehicle speed; which wheel is 
 CM_ SG_ 544 WheelSpeedLR "confirmed: within 1% of vehicle speed; which wheel is which from opendbc";
 CM_ SG_ 565 WheelSpeedRF "confirmed: within 1% of vehicle speed; which wheel is which from opendbc";
 CM_ SG_ 565 WheelSpeedLF "confirmed: within 1% of vehicle speed; which wheel is which from opendbc";
-CM_ SG_ 665 LongAccel "candidate: centre near 511; scale approximate";
+CM_ SG_ 665 LongAccel "confirmed: centre 511; matches the change in vehicle speed (0.99 correlation)";
 CM_ SG_ 802 StartStopOn "confirmed: 0 after the start/stop button switched it off";
 CM_ SG_ 802 AutoStopFlag "candidate: meaning unclear; possibly auto stop available";
 CM_ SG_ 913 FuelCounter "not calibrated: rolling counter; rate follows engine load";
@@ -113,7 +113,7 @@ CM_ SG_ 979 AccPedalZeroBased "candidate: follows AccPedal; 0 at rest";
 CM_ SG_ 979 CoolantTemp "candidate: read 82 while the ECM reported 82.3 in one poll; 0.75 x raw - 24 fits that point too";
 CM_ SG_ 1039 Indicators "confirmed: on while an indicator is on, not each flash";
 CM_ SG_ 1137 GearboxOilTemp "candidate: read 75 while the TCM reported 75 in one poll; climbs slowly through a drive";
-CM_ SG_ 1141 EngineLoad "candidate: unit unknown; follows the fuel counter rate";
+CM_ SG_ 1141 EngineLoad "candidate: unit unknown; follows the fuel counter rate; 0 at idle";
 CM_ SG_ 1174 HighBeam "confirmed: matched both uses in one drive";
 CM_ SG_ 1174 TankSenderA "confirmed: 0-170; swings with acceleration; level = (A + B) / 340";
 CM_ SG_ 1174 TankSenderB "confirmed: 0-170; level = (A + B) / 340";
