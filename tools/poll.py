@@ -2,8 +2,8 @@
 """Poll a fixed list of diagnostic identifiers on a Volvo V60 (P3) and log the answers.
 
 This TRANSMITS on the vehicle bus. It sends only "read data by identifier" (service 0x22)
-requests for the identifiers listed in IDENTIFIERS below, or for the car configuration with
---config, one at a time, and nothing else.
+requests for the identifiers listed in IDENTIFIERS below, for the car configuration with --config
+or for the identifiers in HEALTH with --health, one at a time, and nothing else.
 
 Needs the can-isotp kernel module and the bridge running with --transmit on the bus to poll:
 
@@ -19,6 +19,7 @@ The CSV this writes uses the same clock as candump, so the two can be lined up a
     tools/poll.py --bus slow mongoose0 # poll the slow-bus modules instead
     tools/poll.py --only accelerator_pedal,wiper_outputs mongoose0   # poll only these, more often
     tools/poll.py --config mongoose0   # read the car configuration once, print it and exit (fast bus)
+    tools/poll.py --health mongoose0   # read the health values once, print them and exit (also with --bus slow)
 """
 import argparse
 import csv
@@ -80,6 +81,52 @@ IDENTIFIERS = [
     # First two bytes are the distance; months and engine hours follow in the raw value.
     ("DIM", 0x630E, "distance_since_service", 2, False, lambda x: x, "km"),
     ("CCM", 0xDD05, "outside_temperature", 1, False, lambda x: x - 40, "degC"),
+]
+
+# Read once with --health: (module, identifier, name, first byte, bytes, signed, scale function, unit).
+# Entries with the same identifier come from one reply. Unit "?" = not given in VIDA.
+HEALTH = [
+    ("ECM", 0xD9F2, "particulate filter: soot mass", 0, 2, True, lambda x: x / 100, "g"),
+    ("ECM", 0xD9F3, "particulate filter: differential pressure", 0, 2, True, lambda x: x, "hPa"),
+    ("ECM", 0xDB11, "particulate filter: distance since replacement", 2, 2, False, lambda x: x, "?"),
+    ("ECM", 0xDB11, "particulate filter: oil ash mass", 8, 4, True, lambda x: x, "?"),
+    ("ECM", 0xDB11, "particulate filter: operating time", 12, 4, True, lambda x: x, "?"),
+    ("ECM", 0xDB11, "particulate filter: successful regenerations", 20, 2, False, lambda x: x, ""),
+    ("ECM", 0xDB11, "particulate filter: demanded regenerations", 22, 2, False, lambda x: x, ""),
+    ("ECM", 0xDB11, "particulate filter: partly successful regenerations", 24, 1, False, lambda x: x, ""),
+    ("ECM", 0xDB11, "particulate filter: fuel used since last regeneration", 30, 2, True, lambda x: x, "?"),
+    ("ECM", 0xDAE3, "particulate filter: time in regeneration mode", 0, 4, False, lambda x: x / 1000, "s"),
+    ("ECM", 0xDB0B, "injector adjustment, cylinder 1", 0, 8, False, None, "hex"),
+    ("ECM", 0xDB0B, "injector adjustment, cylinder 2", 8, 8, False, None, "hex"),
+    ("ECM", 0xDB0B, "injector adjustment, cylinder 3", 16, 8, False, None, "hex"),
+    ("ECM", 0xDB0B, "injector adjustment, cylinder 4", 24, 8, False, None, "hex"),
+    ("ECM", 0xDB0B, "injector adjustment, cylinder 5", 32, 8, False, None, "hex"),
+    ("ECM", 0xD9DB, "oil level, raw", 0, 2, False, lambda x: x / 10, "mm"),
+    ("ECM", 0xDADE, "soot in oil", 0, 4, False, lambda x: x, "mm3"),
+    ("ECM", 0xF421, "engine module: distance with the engine light on", 0, 2, False, lambda x: x, "km"),
+    ("ECM", 0xF431, "engine module: distance since fault codes were cleared", 0, 2, False, lambda x: x, "km"),
+    ("TCM", 0xF421, "gearbox module: distance with the engine light on", 0, 2, False, lambda x: x, "km"),
+    ("TCM", 0xF431, "gearbox module: distance since fault codes were cleared", 0, 2, False, lambda x: x, "km"),
+    ("CEM", 0x4027, "battery: time in service", 0, 2, False, lambda x: x, "days"),
+    ("CEM", 0x402A, "battery: voltage", 0, 1, False, lambda x: x / 20 + 6, "V"),
+    ("CEM", 0x4028, "battery: state of charge", 0, 1, False, lambda x: x, "%"),
+    ("CEM", 0x4029, "battery: temperature", 0, 1, False, lambda x: x - 40, "degC"),
+    ("CEM", 0x41A5, "battery: charge balance", 0, 2, False, lambda x: x / 128 - 100, "Ah"),
+    ("CEM", 0x40D7, "battery: quiescent current 0-9 mA, count", 0, 2, False, lambda x: x, ""),
+    ("CEM", 0x40D7, "battery: quiescent current 10-19 mA, count", 2, 2, False, lambda x: x, ""),
+    ("CEM", 0x40D7, "battery: quiescent current 20-29 mA, count", 4, 2, False, lambda x: x, ""),
+    ("CEM", 0x40D7, "battery: quiescent current 30-39 mA, count", 6, 2, False, lambda x: x, ""),
+    ("CEM", 0x40D7, "battery: quiescent current 40-79 mA, count", 8, 2, False, lambda x: x, ""),
+    ("CEM", 0x40D7, "battery: quiescent current 80-119 mA, count", 10, 2, False, lambda x: x, ""),
+    ("CEM", 0x40D7, "battery: quiescent current 120 mA and up, count", 12, 2, False, lambda x: x, ""),
+    # Slow bus.
+    ("DIM", 0x630E, "service: distance since last", 0, 2, False, lambda x: x, "km"),
+    ("DIM", 0x630E, "service: time since last", 2, 2, False, lambda x: x, "months"),
+    ("DIM", 0x630E, "service: engine time since last", 4, 2, False, lambda x: x, "h"),
+    ("DIM", 0x61CC, "service: odometer at last", 0, 3, False, lambda x: x, "km"),
+    ("DIM", 0x61BB, "odometer", 0, 3, False, lambda x: x, "km"),
+    # Bits from 0: DIM, CEM, DDM, PDM, SRS, ECM, BCM.
+    ("DIM", 0xEE9D, "odometer tampered flags", 0, 1, False, None, "hex"),
 ]
 
 CONFIG_MODULE = "CEM"
@@ -233,6 +280,33 @@ def print_config(s):
     return 0
 
 
+def health_requests(bus):
+    """The HEALTH entries for one bus, grouped by the request that reads them."""
+    requests = {}
+    for entry in HEALTH:
+        if MODULES[entry[0]][2] == bus:
+            requests.setdefault(entry[:2], []).append(entry[2:])
+    return requests
+
+
+def print_health(sockets, bus, gap):
+    for (module, identifier), entries in health_requests(bus).items():
+        data, error = read_identifier(sockets[module], identifier)
+        for name, first, size, signed, scale, unit in entries:
+            part = data[first:first + size]
+            if error:
+                text = error
+            elif len(part) < size:
+                text = "not in the reply"
+            elif scale is None:
+                text = part.hex().upper()
+            else:
+                text = f"{round(decode(part, size, signed, scale), 2)} {unit}".rstrip()
+            print(f"{name}: {text}")
+        time.sleep(gap)
+    return 0
+
+
 def decode(data, size, signed, scale):
     if scale is None or len(data) < size:
         return ""
@@ -243,8 +317,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("interface", nargs="?", default="mongoose0")
     parser.add_argument("--bus", choices=["fast", "slow"], default="fast", help="which bus the bridge is on (default fast)")
-    parser.add_argument("--config", action="store_true", help="read the car configuration once, print it and exit")
-    parser.add_argument("--only", metavar="NAMES", help="poll only these values, comma-separated names from IDENTIFIERS")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--config", action="store_true", help="read the car configuration once, print it and exit")
+    mode.add_argument("--health", action="store_true", help="read the values in HEALTH once, print them and exit")
+    mode.add_argument("--only", metavar="NAMES", help="poll only these values, comma-separated names from IDENTIFIERS")
     parser.add_argument("--dry-run", action="store_true", help="print the requests and send nothing")
     parser.add_argument("--gap", type=float, default=0.1, help="seconds between requests (default 0.1, minimum 0.05)")
     parser.add_argument("--timeout", type=float, default=0.5, help="seconds to wait for each reply")
@@ -265,6 +341,9 @@ def main():
     if args.dry_run:
         if args.config:
             print_request(CONFIG_MODULE, CONFIG_IDENTIFIER, "car_configuration")
+        elif args.health:
+            for (module, identifier), entries in health_requests(args.bus).items():
+                print_request(module, identifier, "; ".join(entry[0] for entry in entries))
         else:
             for module, identifier, name, *_ in identifiers:
                 print_request(module, identifier, name)
@@ -275,6 +354,8 @@ def main():
         return print_config(open_socket(args.interface, request_id, reply_id, max(args.timeout, CONFIG_TIMEOUT)))
 
     sockets = {m: open_socket(args.interface, tx, rx, args.timeout) for m, (tx, rx, bus) in MODULES.items() if bus == args.bus}
+    if args.health:
+        return print_health(sockets, args.bus, gap)
     path = args.output or f"poll-{int(time.time())}.csv"
     with open(path, "w", newline="") as handle:
         out = csv.writer(handle)

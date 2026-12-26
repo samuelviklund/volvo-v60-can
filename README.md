@@ -137,6 +137,7 @@ on 24 December 2026: every request was answered. These have not been tried yet:
   mass, accelerator pedal and fuel temperature (ECM).
 - **Slow bus, all of them:** fuel level, the two tank senders in litres, consumed fuel and distance since service (DIM),
   and outside temperature (CCM).
+- **Everything read by `--health`** (see [Health values](#health-values)), on both buses.
 
 The modules answer "read data by identifier" (service `0x22`) on the bus they sit on. Values are big-endian and
 unsigned unless marked signed. Some identifiers may not answer on every software version.
@@ -248,6 +249,24 @@ Counting from 0, parameter *n* is byte *n* + 1. The most useful ones:
 | 193 | City Safety | `0x01` = no, `0x02` and `0x03` = fitted | `0x03`, fitted |
 
 `tools/poll.py --config` reads this once and prints these parameters.
+
+### Health values
+
+`tools/poll.py --health mongoose0` reads these once, prints them and exits. With `--bus slow`, and the bridge on the slow
+bus, it reads the DIM ones instead. The scaling comes from VIDA; a `?` in the output means VIDA gives no unit.
+
+| Value | Module | Identifier |
+|---|---|---|
+| Particulate filter: soot mass, differential pressure | ECM | `0xD9F2`, `0xD9F3` |
+| Particulate filter: distance since replacement, oil ash, operating time, regeneration counts, fuel used since the last one | ECM | `0xDB11` |
+| Particulate filter: time in regeneration mode | ECM | `0xDAE3` |
+| Injector adjustment codes, one per cylinder | ECM | `0xDB0B` |
+| Oil level (raw), soot in oil | ECM | `0xD9DB`, `0xDADE` |
+| Distance with the engine light on, distance since fault codes were cleared | ECM, TCM | `0xF421`, `0xF431` |
+| Battery: days in service, voltage, state of charge, temperature, charge balance | CEM | `0x4027`, `0x402A`, `0x4028`, `0x4029`, `0x41A5` |
+| Battery: how often each range of quiescent current was measured | CEM | `0x40D7` |
+| Distance, months and engine hours since the last service, odometer at that service | DIM | `0x630E`, `0x61CC` |
+| Odometer, and flags for modules whose odometer was tampered with | DIM | `0x61BB`, `0xEE9D` |
 
 ### Brake control module (BCM)
 
