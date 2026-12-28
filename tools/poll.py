@@ -3,7 +3,8 @@
 
 This TRANSMITS on the vehicle bus. It sends only "read data by identifier" (service 0x22)
 requests for the identifiers listed in IDENTIFIERS below, for the car configuration with --config
-or for the identifiers in HEALTH with --health, one at a time, and nothing else.
+or for the identifiers in HEALTH with --health, and with --faults one "read fault codes" (service 0x19)
+request per module, one at a time, and nothing else. It never clears fault codes.
 
 Needs the can-isotp kernel module and the bridge running with --transmit on the bus to poll:
 
@@ -20,6 +21,7 @@ The CSV this writes uses the same clock as candump, so the two can be lined up a
     tools/poll.py --only accelerator_pedal,wiper_outputs mongoose0   # poll only these, more often
     tools/poll.py --config mongoose0   # read the car configuration once, print it and exit (fast bus)
     tools/poll.py --health mongoose0   # read the health values once, print them and exit (also with --bus slow)
+    tools/poll.py --faults mongoose0   # read the stored fault codes once, print them and exit (also with --bus slow)
 """
 import argparse
 import csv
@@ -131,7 +133,7 @@ HEALTH = [
 
 CONFIG_MODULE = "CEM"
 CONFIG_IDENTIFIER = 0xF106
-CONFIG_TIMEOUT = 3.0  # seconds; the reply is about 37 frames
+LONG_REPLY_TIMEOUT = 3.0  # seconds; the car configuration is about 37 frames, and fault codes can be many
 # (parameter number, name, meaning of each code). The reply starts with a byte count and a checksum,
 # then holds one byte per parameter, so parameter n is byte n + 1.
 CONFIG_PARAMETERS = [
@@ -216,13 +218,24 @@ CONFIG_PARAMETERS = [
 ]
 
 READ_DATA_BY_IDENTIFIER = 0x22
-POSITIVE_REPLY = 0x62
+POSITIVE_REPLY_OFFSET = 0x40
 NEGATIVE_REPLY = 0x7F
 RESPONSE_PENDING = 0x78
 
 SOL_CAN_ISOTP = 106  # SOL_CAN_BASE + CAN_ISOTP
 CAN_ISOTP_OPTS = 1
 CAN_ISOTP_TX_PADDING = 0x004
+
+# Status bits asked for with --faults; codes with none of these set are left out.
+FAULT_STATUS = {
+    0x01: "failing now",
+    0x02: "failed this drive cycle",
+    0x04: "pending",
+    0x08: "confirmed",
+    0x80: "warning light requested",
+}
+# "read fault codes by status mask"
+FAULT_REQUEST = bytes([0x19, 0x02, sum(FAULT_STATUS)])
 
 
 def request_bytes(identifier):
@@ -238,17 +251,19 @@ def open_socket(interface, request_id, reply_id, timeout):
     return s
 
 
-def read_identifier(s, identifier):
-    """Send one request and return (data, error); one of the two is empty."""
-    request = request_bytes(identifier)
+def send_request(s, request, echoed):
+    """Send one request and return (data, error); error is empty if the module answered.
+
+    echoed = how many request bytes after the first the reply repeats; data is what follows them.
+    """
     try:
         s.send(request)
         while True:
             reply = s.recv(4095)
-            if len(reply) >= 3 and reply[0] == POSITIVE_REPLY:
-                if reply[1:3] != request[1:]:
+            if len(reply) > echoed and reply[0] == request[0] + POSITIVE_REPLY_OFFSET:
+                if reply[1:1 + echoed] != request[1:1 + echoed]:
                     continue  # late answer to an earlier request
-                return reply[3:], ""
+                return reply[1 + echoed:], ""
             if len(reply) >= 3 and reply[0] == NEGATIVE_REPLY:
                 if reply[2] == RESPONSE_PENDING:
                     continue
@@ -260,9 +275,13 @@ def read_identifier(s, identifier):
         return b"", f"socket error: {error}"
 
 
-def print_request(module, identifier, name):
+def read_identifier(s, identifier):
+    return send_request(s, request_bytes(identifier), 2)
+
+
+def print_request(module, request, name):
     request_id, reply_id, _ = MODULES[module]
-    print(f"{module} {name}: send {request_id:03X}#03{request_bytes(identifier).hex().upper()}00000000, expect reply on {reply_id:03X}")
+    print(f"{module} {name}: send {request_id:03X}#03{request.hex().upper()}00000000, expect reply on {reply_id:03X}")
 
 
 def print_config(s):
@@ -307,6 +326,27 @@ def print_health(sockets, bus, gap):
     return 0
 
 
+def fault_name(code):
+    """Three bytes as the usual letter and digits, such as U0100-00."""
+    return f"{'PCBU'[code[0] >> 6]}{code[0] & 0x3F:02X}{code[1]:02X}-{code[2]:02X}"
+
+
+def print_faults(sockets, gap):
+    for module, s in sockets.items():
+        data, error = send_request(s, FAULT_REQUEST, 1)
+        records = data[1:]  # after the byte that says which status bits the module supports
+        if error:
+            print(f"{module}: {error}")
+        elif not records:
+            print(f"{module}: no fault codes")
+        for start in range(0, len(records) - 3, 4):
+            status = records[start + 3]
+            flags = ", ".join(text for bit, text in FAULT_STATUS.items() if status & bit)
+            print(f"{module}: {fault_name(records[start:start + 3])}, status 0x{status:02X}: {flags}")
+        time.sleep(gap)
+    return 0
+
+
 def decode(data, size, signed, scale):
     if scale is None or len(data) < size:
         return ""
@@ -320,6 +360,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--config", action="store_true", help="read the car configuration once, print it and exit")
     mode.add_argument("--health", action="store_true", help="read the values in HEALTH once, print them and exit")
+    mode.add_argument("--faults", action="store_true", help="read the stored fault codes once, print them and exit")
     mode.add_argument("--only", metavar="NAMES", help="poll only these values, comma-separated names from IDENTIFIERS")
     parser.add_argument("--dry-run", action="store_true", help="print the requests and send nothing")
     parser.add_argument("--gap", type=float, default=0.1, help="seconds between requests (default 0.1, minimum 0.05)")
@@ -340,20 +381,27 @@ def main():
 
     if args.dry_run:
         if args.config:
-            print_request(CONFIG_MODULE, CONFIG_IDENTIFIER, "car_configuration")
+            print_request(CONFIG_MODULE, request_bytes(CONFIG_IDENTIFIER), "car_configuration")
         elif args.health:
             for (module, identifier), entries in health_requests(args.bus).items():
-                print_request(module, identifier, "; ".join(entry[0] for entry in entries))
+                print_request(module, request_bytes(identifier), "; ".join(entry[0] for entry in entries))
+        elif args.faults:
+            for module, (_, _, bus) in MODULES.items():
+                if bus == args.bus:
+                    print_request(module, FAULT_REQUEST, "fault_codes")
         else:
             for module, identifier, name, *_ in identifiers:
-                print_request(module, identifier, name)
+                print_request(module, request_bytes(identifier), name)
         return 0
 
     if args.config:
         request_id, reply_id, _ = MODULES[CONFIG_MODULE]
-        return print_config(open_socket(args.interface, request_id, reply_id, max(args.timeout, CONFIG_TIMEOUT)))
+        return print_config(open_socket(args.interface, request_id, reply_id, max(args.timeout, LONG_REPLY_TIMEOUT)))
 
-    sockets = {m: open_socket(args.interface, tx, rx, args.timeout) for m, (tx, rx, bus) in MODULES.items() if bus == args.bus}
+    timeout = max(args.timeout, LONG_REPLY_TIMEOUT) if args.faults else args.timeout
+    sockets = {m: open_socket(args.interface, tx, rx, timeout) for m, (tx, rx, bus) in MODULES.items() if bus == args.bus}
+    if args.faults:
+        return print_faults(sockets, gap)
     if args.health:
         return print_health(sockets, args.bus, gap)
     path = args.output or f"poll-{int(time.time())}.csv"
