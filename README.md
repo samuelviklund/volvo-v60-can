@@ -532,6 +532,7 @@ Python 3 scripts with no dependencies beyond the standard library. Logs are in c
 | `tools/v60_passive.py` | no | Logs every frame and decodes every signal in the DBC file for the bus (`--bus fast` or `slow`). The live line shows the main values; candidates get a `?`. Tank level is averaged over 30 s (`--tank-window`), since sender A swings when accelerating. It adds up the distance (from vehicle speed on the fast bus, the distance counter on the slow bus) and, on the fast bus, the fuel counts and counts per km. `--replay LOG` decodes a saved log and prints those totals at the end, `--csv` writes every value to a CSV file, `--ids` lists each ID with its frame rate. It refuses to start if the `--log` file already exists, so a recording is never appended to or overwritten, and while a bridge is running with `--transmit`, unless `--allow-transmitting-bridge` is given (for recording beside `poll.py`; it prints a warning and still sends nothing). |
 | `tools/changes.py` | no | Finds what changed in a log around a moment, such as a button press: `tools/changes.py drive.log +120` lists bytes that changed only a few times near 120 s, and `--bits` lists single bits that were quiet before and active then. |
 | `tools/poll.py` | **yes** | Reads diagnostic identifiers (see below). |
+| `tools/start_stop_button.py` | **yes** | Imitates one press of the start/stop button: 18 copies of the real `0x070` frame with bit 18 set, each right after a real one. An experiment, not tried on the car yet. It sends only at 0 km/h, in P, with the engine running, then says whether the start/stop function changed. `--dry-run` prints the frames without sending. |
 
 ```sh
 tools/v60_passive.py --log drive-1.log                 # fast bus, live
@@ -586,7 +587,8 @@ values to poll: `tools/poll.py --only accelerator_pedal,wiper_outputs mongoose0`
 - **Wipers:** used, but the signal is not found yet. The bits in the 2015 V60 map (`0x39B`) never changed in the
   fast-bus recordings.
 - **Start/stop button:** press it 4 times, 10 seconds apart, while recording the fast bus parked with the engine running,
-  to confirm `0x070` bit 18.
+  to confirm `0x070` bit 18. If all four match, run `tools/start_stop_button.py` once, still parked in P, to see whether
+  the function (`0x322` byte 1, bit 0) can be switched over CAN. The real `0x070` frames keep coming in between, so it may not work.
 - **Auto stop flag:** poll the inhibit reasons (`0x41A9`) while recording, to see whether they change with `0x322`
   byte 0, bit 2.
 - **Speedometer offset:** measured from 60 to 140 km/h; check below 60, and check the bus speed against GPS.
